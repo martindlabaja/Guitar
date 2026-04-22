@@ -19,10 +19,10 @@
       <button id="modeArp" class="mode-btn" data-mode="arpeggio">Arpeggio</button>
     </div>
 
-    <label>
-      Root
-      <select id="root"></select>
-    </label>
+    <div class="root-field">
+      <span class="root-label">Root</span>
+      <div id="rootButtons" class="root-buttons"></div>
+    </div>
 
     <label id="scaleField">
       Scale
@@ -130,6 +130,20 @@
     </div>
 
     <div id="beatIndicator" class="beat-indicator"></div>
+  </section>
+
+  <section class="looper">
+    <h2>Looper</h2>
+    <div class="looper-row">
+      <button id="loopRec" class="loop-rec">Record</button>
+      <button id="loopClear" class="loop-clear">Clear</button>
+      <label class="checkbox">
+        <input type="checkbox" id="loopMonitor" />
+        Monitor input
+      </label>
+      <span id="loopStatus" class="loop-status">Click Record to start</span>
+    </div>
+    <div id="loopLayers" class="loop-layers"></div>
   </section>
 </main>
 

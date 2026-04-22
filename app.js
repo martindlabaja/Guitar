@@ -218,14 +218,56 @@ function applyStateToControls() {
 }
 
 // --- Populate selects ---
-function populateSelects() {
-  const rootSel = document.getElementById("root");
+function renderRootButtons() {
+  const container = document.getElementById("rootButtons");
+  container.innerHTML = "";
   NOTES.forEach(n => {
-    const label = FLAT_EQUIV[n] ? `${n} / ${FLAT_EQUIV[n]}` : n;
-    rootSel.add(new Option(label, n));
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "root-btn" + (n === state.root ? " active" : "");
+    btn.dataset.note = n;
+    btn.textContent = n;
+    btn.title = FLAT_EQUIV[n] ? `${n} / ${FLAT_EQUIV[n]}` : n;
+    btn.addEventListener("click", () => {
+      state.root = n;
+      updateRootButtons();
+      render();
+    });
+    container.appendChild(btn);
   });
-  rootSel.value = state.root;
+}
 
+function updateRootButtons() {
+  document.querySelectorAll(".root-btn").forEach(b =>
+    b.classList.toggle("active", b.dataset.note === state.root));
+}
+
+function shiftRoot(direction) {
+  const idx = NOTES.indexOf(state.root);
+  if (idx < 0) return;
+  const next = (idx + direction + NOTES.length) % NOTES.length;
+  state.root = NOTES[next];
+  updateRootButtons();
+  render();
+}
+
+function shiftSelection(direction) {
+  let dict, key, selId;
+  if (state.mode === "scale")        { dict = SCALES;    key = "scale";    selId = "scale"; }
+  else if (state.mode === "chord")   { dict = CHORDS;    key = "chord";    selId = "chord"; }
+  else                                { dict = ARPEGGIOS; key = "arpeggio"; selId = "arpeggio"; }
+
+  const keys = Object.keys(dict);
+  const idx = keys.indexOf(state[key]);
+  if (idx < 0) return;
+  const next = (idx + direction + keys.length) % keys.length;
+  state[key] = keys[next];
+  const sel = document.getElementById(selId);
+  if (sel) sel.value = state[key];
+  render();
+}
+
+function populateSelects() {
   const scaleSel = document.getElementById("scale");
   Object.keys(SCALES).forEach(s => scaleSel.add(new Option(s, s)));
   scaleSel.value = state.scale;
@@ -474,10 +516,17 @@ function init() {
   loadSettings();
   applyStateToControls();
   populateSelects();
+  renderRootButtons();
 
-  document.getElementById("root").addEventListener("change", e => {
-    state.root = e.target.value; render();
+  document.addEventListener("keydown", e => {
+    const t = e.target;
+    if (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA") return;
+    if (e.key === "ArrowLeft")       { e.preventDefault(); shiftRoot(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); shiftRoot(1); }
+    else if (e.key === "ArrowUp")    { e.preventDefault(); shiftSelection(-1); }
+    else if (e.key === "ArrowDown")  { e.preventDefault(); shiftSelection(1); }
   });
+
   document.getElementById("scale").addEventListener("change", e => {
     state.scale = e.target.value; render();
   });
@@ -704,8 +753,237 @@ function applyMetronomeToControls() {
   renderBeatIndicator();
 }
 
+// --- Looper ---
+// Records mic input via an AudioWorklet into an AudioBuffer, then plays it back
+// with a looping AudioBufferSourceNode. First recording defines the loop length.
+// Subsequent layers are placed at the record-press offset within the loop so they
+// stay in phase, and scheduled to start on the next loop boundary.
+const looper = {
+  audioCtx: null,
+  stream: null,
+  source: null,
+  workletNode: null,
+  monitorGain: null,
+  recording: false,
+  buffer: [],
+  baseLength: 0,       // samples
+  loopStartTime: 0,    // AudioContext time at which loop cycle 0 began
+  recStartTime: 0,
+  layers: [],
+  nextLayerId: 1,
+};
+
+const LOOP_WORKLET = `
+class LooperRec extends AudioWorkletProcessor {
+  process(inputs) {
+    const input = inputs[0];
+    if (input && input[0]) this.port.postMessage(input[0].slice(0));
+    return true;
+  }
+}
+registerProcessor("looper-rec", LooperRec);
+`;
+
+async function loopEnsureCtx() {
+  if (!looper.audioCtx) {
+    if (!metronome.audioCtx) {
+      metronome.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    looper.audioCtx = metronome.audioCtx;
+    const blob = new Blob([LOOP_WORKLET], { type: "application/javascript" });
+    await looper.audioCtx.audioWorklet.addModule(URL.createObjectURL(blob));
+  }
+  if (looper.audioCtx.state === "suspended") await looper.audioCtx.resume();
+}
+
+async function loopEnsureMic() {
+  if (looper.stream) return;
+  try {
+    looper.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (e) {
+    alert("Microphone access denied: " + e.message);
+    throw e;
+  }
+  const ctx = looper.audioCtx;
+  looper.source = ctx.createMediaStreamSource(looper.stream);
+  looper.monitorGain = ctx.createGain();
+  looper.monitorGain.gain.value = document.getElementById("loopMonitor").checked ? 1 : 0;
+  looper.source.connect(looper.monitorGain).connect(ctx.destination);
+
+  looper.workletNode = new AudioWorkletNode(ctx, "looper-rec");
+  looper.workletNode.port.onmessage = e => {
+    if (looper.recording) looper.buffer.push(e.data);
+  };
+  looper.source.connect(looper.workletNode);
+  // Worklet outputs silence, but must be connected so process() gets pulled.
+  looper.workletNode.connect(ctx.destination);
+}
+
+async function loopToggleRec() {
+  try {
+    await loopEnsureCtx();
+    await loopEnsureMic();
+  } catch { return; }
+  if (looper.recording) loopStopRec(); else loopStartRec();
+}
+
+function loopStartRec() {
+  looper.buffer = [];
+  looper.recStartTime = looper.audioCtx.currentTime;
+  looper.recording = true;
+  updateLoopUI();
+}
+
+function loopStopRec() {
+  if (!looper.recording) return;
+  looper.recording = false;
+  const ctx = looper.audioCtx;
+  const sr = ctx.sampleRate;
+  const chunks = looper.buffer;
+  looper.buffer = [];
+
+  const totalLen = chunks.reduce((a, c) => a + c.length, 0);
+  if (totalLen === 0) { updateLoopUI(); return; }
+
+  let length, phase = 0, startAt;
+  const now = ctx.currentTime;
+  if (looper.layers.length === 0) {
+    length = totalLen;
+    looper.baseLength = length;
+    looper.loopStartTime = now + 0.05;
+    startAt = looper.loopStartTime;
+  } else {
+    length = looper.baseLength;
+    const loopSec = length / sr;
+    const recOffset = ((looper.recStartTime - looper.loopStartTime) % loopSec + loopSec) % loopSec;
+    phase = Math.round(recOffset * sr);
+    const elapsed = now - looper.loopStartTime;
+    const cyclesAhead = Math.max(1, Math.ceil((elapsed + 0.02) / loopSec));
+    startAt = looper.loopStartTime + cyclesAhead * loopSec;
+  }
+
+  const audioBuffer = ctx.createBuffer(1, length, sr);
+  const data = audioBuffer.getChannelData(0);
+  let p = phase;
+  let remaining = Math.min(totalLen, length);
+  for (const chunk of chunks) {
+    if (remaining <= 0) break;
+    const take = Math.min(chunk.length, remaining);
+    for (let i = 0; i < take; i++) {
+      data[p] = chunk[i];
+      p = (p + 1) % length;
+    }
+    remaining -= take;
+  }
+
+  const layer = {
+    id: looper.nextLayerId++,
+    buffer: audioBuffer,
+    gain: ctx.createGain(),
+    source: null,
+    muted: false,
+  };
+  layer.gain.connect(ctx.destination);
+  looper.layers.push(layer);
+  loopPlayLayer(layer, startAt);
+  renderLoopLayers();
+  updateLoopUI();
+}
+
+function loopPlayLayer(layer, startAt) {
+  if (layer.source) { try { layer.source.stop(); } catch {} }
+  const src = looper.audioCtx.createBufferSource();
+  src.buffer = layer.buffer;
+  src.loop = true;
+  src.connect(layer.gain);
+  src.start(startAt);
+  layer.source = src;
+}
+
+function loopMuteToggle(layer) {
+  layer.muted = !layer.muted;
+  layer.gain.gain.value = layer.muted ? 0 : 1;
+  renderLoopLayers();
+}
+
+function loopDeleteLayer(layer) {
+  if (layer.source) { try { layer.source.stop(); } catch {} }
+  looper.layers = looper.layers.filter(l => l !== layer);
+  if (looper.layers.length === 0) looper.baseLength = 0;
+  renderLoopLayers();
+  updateLoopUI();
+}
+
+function loopClearAll() {
+  if (looper.recording) { looper.recording = false; looper.buffer = []; }
+  looper.layers.forEach(l => { try { l.source?.stop(); } catch {} });
+  looper.layers = [];
+  looper.baseLength = 0;
+  renderLoopLayers();
+  updateLoopUI();
+}
+
+function renderLoopLayers() {
+  const container = document.getElementById("loopLayers");
+  container.innerHTML = "";
+  looper.layers.forEach((layer, i) => {
+    const row = document.createElement("div");
+    row.className = "loop-layer" + (layer.muted ? " muted" : "");
+
+    const name = document.createElement("span");
+    name.className = "loop-layer-name";
+    name.textContent = `Layer ${i + 1}`;
+    row.appendChild(name);
+
+    const muteBtn = document.createElement("button");
+    muteBtn.className = "loop-layer-btn";
+    muteBtn.textContent = layer.muted ? "Unmute" : "Mute";
+    muteBtn.addEventListener("click", () => loopMuteToggle(layer));
+    row.appendChild(muteBtn);
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "loop-layer-btn danger";
+    delBtn.textContent = "×";
+    delBtn.title = "Delete layer";
+    delBtn.addEventListener("click", () => loopDeleteLayer(layer));
+    row.appendChild(delBtn);
+
+    container.appendChild(row);
+  });
+}
+
+function updateLoopUI() {
+  const btn = document.getElementById("loopRec");
+  const status = document.getElementById("loopStatus");
+  btn.textContent = looper.recording ? "Stop" : "Record";
+  btn.classList.toggle("recording", looper.recording);
+
+  if (looper.recording) {
+    status.textContent = "Recording…";
+  } else if (looper.layers.length === 0) {
+    status.textContent = "Click Record to start";
+  } else {
+    const sr = looper.audioCtx ? looper.audioCtx.sampleRate : 44100;
+    const secs = (looper.baseLength / sr).toFixed(2);
+    const n = looper.layers.length;
+    status.textContent = `Loop: ${secs}s · ${n} layer${n === 1 ? "" : "s"}`;
+  }
+}
+
+function loopInit() {
+  document.getElementById("loopRec").addEventListener("click", loopToggleRec);
+  document.getElementById("loopClear").addEventListener("click", loopClearAll);
+  document.getElementById("loopMonitor").addEventListener("change", e => {
+    if (looper.monitorGain) looper.monitorGain.gain.value = e.target.checked ? 1 : 0;
+  });
+  updateLoopUI();
+}
+
 // Bootstrap: metronome const must exist before init() runs loadSettings,
 // which reads metronome state.
 metInit();
+loopInit();
 init();
 applyMetronomeToControls();

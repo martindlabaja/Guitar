@@ -10,6 +10,10 @@
   --string-line: #8a8d94;
   --board: #2d2f35;
   --inlay: #555961;
+  --border: #3a3d44;
+  --hover: #2f3238;
+  --mono: "SF Mono", Menlo, monospace;
+  --control-h: 32px;
 }
 
 * { box-sizing: border-box; }
@@ -23,7 +27,7 @@ body {
 
 header {
   padding: 16px 24px;
-  border-bottom: 1px solid #000;
+  border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
 
@@ -54,17 +58,17 @@ main {
 
 .mode-toggle {
   display: inline-flex;
-  border: 1px solid #3a3d44;
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
   overflow: hidden;
-  margin-right: 8px;
+  height: var(--control-h);
 }
 
 .mode-btn {
   background: var(--bg);
   color: var(--muted);
   border: none;
-  padding: 8px 16px;
+  padding: 0 16px;
   font-size: 14px;
   cursor: pointer;
   font-weight: 500;
@@ -76,11 +80,13 @@ main {
 }
 
 .mode-btn:not(.active):hover {
-  background: #2f3238;
+  background: var(--hover);
   color: var(--fg);
 }
 
-.controls label {
+.controls label,
+.root-field,
+.met-row label {
   display: flex;
   flex-direction: column;
   font-size: 12px;
@@ -94,17 +100,55 @@ main {
   gap: 6px;
   color: var(--fg);
   font-size: 14px;
-  margin-top: 16px;
+  align-self: flex-end;
+  height: var(--control-h);
 }
 
-.controls select {
+.root-buttons {
+  display: inline-flex;
+  gap: 2px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px;
+  height: var(--control-h);
+}
+
+.root-btn {
+  background: transparent;
+  color: var(--fg);
+  border: none;
+  border-radius: 3px;
+  padding: 0 8px;
+  font-size: 14px;
+  font-family: var(--mono);
+  cursor: pointer;
+  min-width: 30px;
+}
+
+.root-btn:hover {
+  background: var(--hover);
+}
+
+.root-btn.active {
+  background: var(--root-color);
+  color: #fff;
+}
+
+.controls select,
+.met-row select {
   background: var(--bg);
   color: var(--fg);
-  border: 1px solid #3a3d44;
+  border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 6px 10px;
+  padding: 0 10px;
   font-size: 14px;
+  height: var(--control-h);
   min-width: 140px;
+}
+
+.met-row select {
+  min-width: 120px;
 }
 
 .info {
@@ -128,8 +172,8 @@ main {
   padding: 6px 12px;
   border-radius: 4px;
   font-size: 14px;
-  font-family: "SF Mono", Menlo, monospace;
-  border: 1px solid #3a3d44;
+  font-family: var(--mono);
+  border: 1px solid var(--border);
 }
 
 .note-chip.root {
@@ -151,14 +195,14 @@ main {
 .fret-label {
   fill: var(--muted);
   font-size: 12px;
-  font-family: "SF Mono", Menlo, monospace;
+  font-family: var(--mono);
   text-anchor: middle;
 }
 
 .string-label {
   fill: var(--muted);
   font-size: 13px;
-  font-family: "SF Mono", Menlo, monospace;
+  font-family: var(--mono);
   text-anchor: end;
   dominant-baseline: middle;
 }
@@ -176,7 +220,7 @@ main {
 .note-text {
   fill: #fff;
   font-size: 11px;
-  font-family: "SF Mono", Menlo, monospace;
+  font-family: var(--mono);
   text-anchor: middle;
   dominant-baseline: central;
   pointer-events: none;
@@ -222,12 +266,14 @@ main {
   background: var(--accent);
   color: #fff;
   border: none;
-  border-radius: 6px;
-  padding: 10px 24px;
-  font-size: 15px;
+  border-radius: 4px;
+  padding: 0 24px;
+  font-size: 14px;
   font-weight: 500;
   cursor: pointer;
   min-width: 90px;
+  height: var(--control-h);
+  align-self: flex-end;
 }
 
 .met-toggle.running {
@@ -262,11 +308,12 @@ main {
   width: 70px;
   background: var(--bg);
   color: var(--fg);
-  border: 1px solid #3a3d44;
+  border: 1px solid var(--border);
   border-radius: 4px;
-  padding: 6px 8px;
+  padding: 0 8px;
+  height: var(--control-h);
   font-size: 14px;
-  font-family: "SF Mono", Menlo, monospace;
+  font-family: var(--mono);
 }
 
 .bpm-unit {
@@ -286,7 +333,7 @@ main {
   height: 24px;
   border-radius: 50%;
   background: var(--bg);
-  border: 2px solid #3a3d44;
+  border: 2px solid var(--border);
   transition: background 60ms ease-out, transform 60ms ease-out;
 }
 
@@ -297,4 +344,119 @@ main {
 
 .beat-dot.active.accent {
   background: var(--root-color);
+}
+
+.looper {
+  margin-top: 32px;
+  padding: 20px;
+  background: var(--panel);
+  border-radius: 8px;
+}
+
+.looper h2 {
+  margin: 0 0 16px 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.looper-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.loop-rec {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  padding: 0 24px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  min-width: 90px;
+  height: var(--control-h);
+}
+
+.loop-rec.recording {
+  background: var(--root-color);
+}
+
+.loop-rec:hover {
+  filter: brightness(1.1);
+}
+
+.loop-clear {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 16px;
+  font-size: 14px;
+  cursor: pointer;
+  height: var(--control-h);
+}
+
+.loop-clear:hover {
+  background: var(--hover);
+}
+
+.loop-status {
+  color: var(--muted);
+  font-size: 13px;
+  font-family: var(--mono);
+}
+
+.loop-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.loop-layer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.loop-layer.muted {
+  opacity: 0.5;
+}
+
+.loop-layer-name {
+  flex: 1;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.loop-layer-btn {
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.loop-layer-btn:hover {
+  background: var(--hover);
+}
+
+.loop-layer-btn.danger {
+  color: var(--root-color);
+  border-color: var(--root-color);
+  min-width: 30px;
+}
+
+.loop-layer-btn.danger:hover {
+  background: var(--root-color);
+  color: #fff;
 }
