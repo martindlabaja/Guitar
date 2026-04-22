@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Guitar Scales</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<header>
+  <h1>Guitar Scales</h1>
+</header>
+
+<main>
+  <section class="controls">
+    <div class="mode-toggle" role="tablist">
+      <button id="modeScale" class="mode-btn active" data-mode="scale">Scale</button>
+      <button id="modeChord" class="mode-btn" data-mode="chord">Chord</button>
+      <button id="modeArp" class="mode-btn" data-mode="arpeggio">Arpeggio</button>
+    </div>
+
+    <label>
+      Root
+      <select id="root"></select>
+    </label>
+
+    <label id="scaleField">
+      Scale
+      <select id="scale"></select>
+    </label>
+
+    <label id="chordField" class="hidden">
+      Chord
+      <select id="chord"></select>
+    </label>
+
+    <label id="arpField" class="hidden">
+      Arpeggio
+      <select id="arpeggio"></select>
+    </label>
+
+    <label>
+      Tuning
+      <select id="tuning"></select>
+    </label>
+
+    <label class="checkbox">
+      <input type="checkbox" id="showIntervals" />
+      Show intervals
+    </label>
+
+    <label>
+      Style
+      <select id="viewStyle">
+        <option value="dots" selected>Dots</option>
+        <option value="checker">Checker</option>
+      </select>
+    </label>
+
+    <label>
+      Frets
+      <select id="fretCount">
+        <option value="12">12</option>
+        <option value="15" selected>15</option>
+        <option value="24">24</option>
+      </select>
+    </label>
+
+    <label>
+      Colors
+      <select id="colorMode">
+        <option value="root" selected>Root only</option>
+        <option value="palette">Per note</option>
+      </select>
+    </label>
+  </section>
+
+  <section class="info">
+    <h2 id="scaleTitle"></h2>
+    <div id="scaleNotes" class="notes"></div>
+  </section>
+
+  <section class="fretboard-wrap">
+    <div id="fretboard"></div>
+  </section>
+
+  <section class="metronome">
+    <h2>Metronome</h2>
+    <div class="met-row">
+      <button id="metToggle" class="met-toggle">Start</button>
+
+      <label>
+        Tempo
+        <div class="tempo-control">
+          <input type="range" id="bpmSlider" min="30" max="240" value="100" />
+          <input type="number" id="bpmInput" min="30" max="240" value="100" />
+          <span class="bpm-unit">bpm</span>
+        </div>
+      </label>
+
+      <label>
+        Beats
+        <select id="beats">
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4" selected>4</option>
+          <option value="5">5</option>
+          <option value="6">6</option>
+          <option value="7">7</option>
+        </select>
+      </label>
+
+      <label>
+        Subdivision
+        <select id="subdivision">
+          <option value="1" selected>Quarter</option>
+          <option value="2">Eighth</option>
+          <option value="3">Triplet</option>
+          <option value="4">Sixteenth</option>
+        </select>
+      </label>
+
+      <label>
+        Volume
+        <div class="volume-control">
+          <input type="range" id="volumeSlider" min="0" max="100" value="35" />
+          <span id="volumeValue" class="bpm-unit">35%</span>
+        </div>
+      </label>
+    </div>
+
+    <div id="beatIndicator" class="beat-indicator"></div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

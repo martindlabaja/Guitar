@@ -1,0 +1,300 @@
+:root {
+  --bg: #1b1d21;
+  --panel: #25282e;
+  --fg: #e8e8e8;
+  --muted: #9aa0a6;
+  --accent: #4ea1ff;
+  --root-color: #ff6b6b;
+  --note-color: #4ea1ff;
+  --fret-line: #3a3d44;
+  --string-line: #8a8d94;
+  --board: #2d2f35;
+  --inlay: #555961;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+header {
+  padding: 16px 24px;
+  border-bottom: 1px solid #000;
+  background: var(--panel);
+}
+
+header h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 500;
+}
+
+main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  padding: 16px;
+  background: var(--panel);
+  border-radius: 8px;
+  margin-bottom: 24px;
+}
+
+.hidden { display: none !important; }
+
+.mode-toggle {
+  display: inline-flex;
+  border: 1px solid #3a3d44;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-right: 8px;
+}
+
+.mode-btn {
+  background: var(--bg);
+  color: var(--muted);
+  border: none;
+  padding: 8px 16px;
+  font-size: 14px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.mode-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.mode-btn:not(.active):hover {
+  background: #2f3238;
+  color: var(--fg);
+}
+
+.controls label {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  color: var(--muted);
+  gap: 4px;
+}
+
+.controls label.checkbox {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg);
+  font-size: 14px;
+  margin-top: 16px;
+}
+
+.controls select {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid #3a3d44;
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 14px;
+  min-width: 140px;
+}
+
+.info {
+  margin-bottom: 24px;
+}
+
+.info h2 {
+  margin: 0 0 8px 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.note-chip {
+  background: var(--panel);
+  padding: 6px 12px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-family: "SF Mono", Menlo, monospace;
+  border: 1px solid #3a3d44;
+}
+
+.note-chip.root {
+  background: var(--root-color);
+  color: #fff;
+  border-color: var(--root-color);
+}
+
+.fretboard-wrap {
+  overflow-x: auto;
+  padding: 8px 0;
+}
+
+#fretboard svg {
+  display: block;
+  min-width: 900px;
+}
+
+.fret-label {
+  fill: var(--muted);
+  font-size: 12px;
+  font-family: "SF Mono", Menlo, monospace;
+  text-anchor: middle;
+}
+
+.string-label {
+  fill: var(--muted);
+  font-size: 13px;
+  font-family: "SF Mono", Menlo, monospace;
+  text-anchor: end;
+  dominant-baseline: middle;
+}
+
+.note-dot {
+  fill: var(--note-color);
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
+.note-dot.root {
+  fill: var(--root-color);
+}
+
+.note-text {
+  fill: #fff;
+  font-size: 11px;
+  font-family: "SF Mono", Menlo, monospace;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+  font-weight: 600;
+}
+
+.note-cell {
+  fill: var(--note-color);
+}
+
+.note-cell.root {
+  fill: var(--root-color);
+}
+
+.empty-cell {
+  fill: #2a2c32;
+  stroke: #12141a;
+  stroke-width: 1.5;
+}
+
+.metronome {
+  margin-top: 32px;
+  padding: 20px;
+  background: var(--panel);
+  border-radius: 8px;
+}
+
+.metronome h2 {
+  margin: 0 0 16px 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.met-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.met-toggle {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 10px 24px;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  min-width: 90px;
+}
+
+.met-toggle.running {
+  background: var(--root-color);
+}
+
+.met-toggle:hover {
+  filter: brightness(1.1);
+}
+
+.tempo-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tempo-control input[type="range"] {
+  width: 200px;
+}
+
+.volume-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.volume-control input[type="range"] {
+  width: 120px;
+}
+
+.tempo-control input[type="number"] {
+  width: 70px;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid #3a3d44;
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 14px;
+  font-family: "SF Mono", Menlo, monospace;
+}
+
+.bpm-unit {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.beat-indicator {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 32px;
+}
+
+.beat-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 2px solid #3a3d44;
+  transition: background 60ms ease-out, transform 60ms ease-out;
+}
+
+.beat-dot.active {
+  background: var(--accent);
+  transform: scale(1.15);
+}
+
+.beat-dot.active.accent {
+  background: var(--root-color);
+}
