@@ -14,6 +14,10 @@
   --hover: #2f3238;
   --mono: "SF Mono", Menlo, monospace;
   --control-h: 32px;
+  --chain-color: #ffd93d;
+  --zone-1: rgba(78, 161, 255, 0.10);
+  --zone-2: rgba(255, 217, 61, 0.08);
+  --zone-3: rgba(107, 203, 119, 0.10);
 }
 
 * { box-sizing: border-box; }
@@ -182,6 +186,12 @@ main {
   border-color: var(--root-color);
 }
 
+.note-chip.chain {
+  background: var(--chain-color);
+  color: #1b1d21;
+  border-color: var(--chain-color);
+}
+
 .fretboard-wrap {
   overflow-x: auto;
   padding: 8px 0;
@@ -217,6 +227,10 @@ main {
   fill: var(--root-color);
 }
 
+.note-dot.chain {
+  fill: var(--chain-color);
+}
+
 .note-text {
   fill: #fff;
   font-size: 11px;
@@ -233,6 +247,10 @@ main {
 
 .note-cell.root {
   fill: var(--root-color);
+}
+
+.note-cell.chain {
+  fill: var(--chain-color);
 }
 
 .empty-cell {

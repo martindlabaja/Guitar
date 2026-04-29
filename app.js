@@ -68,20 +68,57 @@ const TUNINGS = {
   "DADGAD":                 ["D", "A", "D", "G", "A", "D"],
   "Open G (D G D G B D)":   ["D", "G", "D", "G", "B", "D"],
   "Open D (D A D F# A D)":  ["D", "A", "D", "F#", "A", "D"],
-  "All Fourths (E A D G C F)": ["E", "A", "D", "G", "C", "F"],
+  "All Fourths (E A D G C F)":         ["E", "A", "D", "G", "C", "F"],
+  "All Fourths Low (D# G# C# F# B E)": ["D#", "G#", "C#", "F#", "B", "E"],
 };
+
+// Block-Chain modes (Mathemagician system): first 6 degrees form "the block",
+// the 7th degree is "the chain" (the connector to the next octave block).
+const BC_MODES = {
+  "Major (Ionian)":  { intervals: [0, 2, 4, 5, 7, 9, 11],  degrees: ["1", "2", "3", "4", "5", "6", "7"] },
+  "Dorian":          { intervals: [0, 2, 3, 5, 7, 9, 10],  degrees: ["1", "2", "b3", "4", "5", "6", "b7"] },
+  "Phrygian":        { intervals: [0, 1, 3, 5, 7, 8, 10],  degrees: ["1", "b2", "b3", "4", "5", "b6", "b7"] },
+  "Lydian":          { intervals: [0, 2, 4, 6, 7, 9, 11],  degrees: ["1", "2", "3", "#4", "5", "6", "7"] },
+  "Mixolydian":      { intervals: [0, 2, 4, 5, 7, 9, 10],  degrees: ["1", "2", "3", "4", "5", "6", "b7"] },
+  "Aeolian (Minor)": { intervals: [0, 2, 3, 5, 7, 8, 10],  degrees: ["1", "2", "b3", "4", "5", "b6", "b7"] },
+  "Locrian":         { intervals: [0, 1, 3, 5, 6, 8, 10],  degrees: ["1", "b2", "b3", "4", "b5", "b6", "b7"] },
+};
+
+const BC_INTERVALS = {
+  "Minor 3rd (b3)":      { semis: 3,  label: "b3" },
+  "Major 3rd (3)":       { semis: 4,  label: "3" },
+  "Perfect 4th (4)":     { semis: 5,  label: "4" },
+  "Diminished 5th (b5)": { semis: 6,  label: "b5" },
+  "Perfect 5th (5)":     { semis: 7,  label: "5" },
+  "Minor 6th (b6)":      { semis: 8,  label: "b6" },
+  "Major 6th (6)":       { semis: 9,  label: "6" },
+  "Minor 7th (b7)":      { semis: 10, label: "b7" },
+  "Major 7th (7)":       { semis: 11, label: "7" },
+};
+
+// Zone overlays: fret ranges (inclusive) in all-fourths tuning.
+// Each zone is ~5 frets, matching the 5-fret repeating pattern of 4ths tuning.
+const ZONES = [
+  { from: 1,  to: 5,  fill: "var(--zone-1)" },
+  { from: 6,  to: 10, fill: "var(--zone-2)" },
+  { from: 11, to: 15, fill: "var(--zone-3)" },
+];
 
 const DEFAULT_FRETS = 15;
 
 // --- State ---
 const state = {
-  mode: "scale",   // "scale" | "chord" | "arpeggio"
+  mode: "scale",   // "scale" | "chord" | "arpeggio" | "blockchain"
   root: "A",
   scale: "Natural Minor",
   chord: "Major",
   arpeggio: "Major Triad",
-  tuning: "All Fourths (E A D G C F)",
+  bcView: "scale",           // "scale" | "intervals"
+  bcMode: "Major (Ionian)",
+  bcInterval: "Perfect 5th (5)",
+  tuning: "All Fourths Low (D# G# C# F# B E)",
   showIntervals: false,
+  showZones: false,
   viewStyle: "dots", // "dots" | "checker"
   colorMode: "root", // "root" | "palette"
   fretCount: DEFAULT_FRETS,
@@ -105,7 +142,9 @@ function loadSettings() {
       if (!SCALES[state.scale]) state.scale = "Natural Minor";
       if (!CHORDS[state.chord]) state.chord = "Major";
       if (!ARPEGGIOS[state.arpeggio]) state.arpeggio = "Major Triad";
-      if (!TUNINGS[state.tuning]) state.tuning = "All Fourths (E A D G C F)";
+      if (!BC_MODES[state.bcMode]) state.bcMode = "Major (Ionian)";
+      if (!BC_INTERVALS[state.bcInterval]) state.bcInterval = "Perfect 5th (5)";
+      if (!TUNINGS[state.tuning]) state.tuning = "All Fourths Low (D# G# C# F# B E)";
     }
     if (saved.metronome) {
       for (const k of Object.keys(metronome)) {
@@ -174,13 +213,31 @@ function noteIndex(note) {
 function currentDefinition() {
   if (state.mode === "scale") return SCALES[state.scale];
   if (state.mode === "chord") return CHORDS[state.chord];
-  return ARPEGGIOS[state.arpeggio];
+  if (state.mode === "arpeggio") return ARPEGGIOS[state.arpeggio];
+  if (state.bcView === "intervals") {
+    const iv = BC_INTERVALS[state.bcInterval];
+    return { intervals: [0, iv.semis], degrees: ["1", iv.label] };
+  }
+  return BC_MODES[state.bcMode];
 }
 
 function currentName() {
   if (state.mode === "scale") return state.scale;
   if (state.mode === "chord") return state.chord;
-  return `${state.arpeggio} Arpeggio`;
+  if (state.mode === "arpeggio") return `${state.arpeggio} Arpeggio`;
+  if (state.bcView === "intervals") return `${state.bcInterval} · Block-Chain`;
+  return `${state.bcMode} · Block-Chain`;
+}
+
+// Is the given note the "chain" note (the 7th degree of a block-chain mode)?
+function isChainNote(noteName) {
+  if (state.mode !== "blockchain" || state.bcView !== "scale") return false;
+  const def = BC_MODES[state.bcMode];
+  if (!def) return false;
+  const chainInterval = def.intervals[def.intervals.length - 1];
+  const rootIdx = noteIndex(state.root);
+  const targetIdx = noteIndex(noteName);
+  return (targetIdx - rootIdx + 12) % 12 === chainInterval;
 }
 
 function currentNotes() {
@@ -208,7 +265,14 @@ function applyStateToControls() {
   document.getElementById("scaleField").classList.toggle("hidden", state.mode !== "scale");
   document.getElementById("chordField").classList.toggle("hidden", state.mode !== "chord");
   document.getElementById("arpField").classList.toggle("hidden", state.mode !== "arpeggio");
+  const inBC = state.mode === "blockchain";
+  document.getElementById("bcViewField").classList.toggle("hidden", !inBC);
+  document.getElementById("bcModeField").classList.toggle("hidden", !(inBC && state.bcView === "scale"));
+  document.getElementById("bcIntervalField").classList.toggle("hidden", !(inBC && state.bcView === "intervals"));
   document.getElementById("showIntervals").checked = state.showIntervals;
+  document.getElementById("showZones").checked = state.showZones;
+  const bcViewSel = document.getElementById("bcView");
+  if (bcViewSel) bcViewSel.value = state.bcView;
   const styleSel = document.getElementById("viewStyle");
   if (styleSel) styleSel.value = state.viewStyle;
   const colorSel = document.getElementById("colorMode");
@@ -253,9 +317,13 @@ function shiftRoot(direction) {
 
 function shiftSelection(direction) {
   let dict, key, selId;
-  if (state.mode === "scale")        { dict = SCALES;    key = "scale";    selId = "scale"; }
-  else if (state.mode === "chord")   { dict = CHORDS;    key = "chord";    selId = "chord"; }
-  else                                { dict = ARPEGGIOS; key = "arpeggio"; selId = "arpeggio"; }
+  if (state.mode === "scale")          { dict = SCALES;    key = "scale";    selId = "scale"; }
+  else if (state.mode === "chord")     { dict = CHORDS;    key = "chord";    selId = "chord"; }
+  else if (state.mode === "arpeggio")  { dict = ARPEGGIOS; key = "arpeggio"; selId = "arpeggio"; }
+  else if (state.mode === "blockchain") {
+    if (state.bcView === "intervals") { dict = BC_INTERVALS; key = "bcInterval"; selId = "bcInterval"; }
+    else                              { dict = BC_MODES;    key = "bcMode";     selId = "bcMode"; }
+  } else return;
 
   const keys = Object.keys(dict);
   const idx = keys.indexOf(state[key]);
@@ -280,6 +348,14 @@ function populateSelects() {
   Object.keys(ARPEGGIOS).forEach(a => arpSel.add(new Option(a, a)));
   arpSel.value = state.arpeggio;
 
+  const bcModeSel = document.getElementById("bcMode");
+  Object.keys(BC_MODES).forEach(m => bcModeSel.add(new Option(m, m)));
+  bcModeSel.value = state.bcMode;
+
+  const bcIntervalSel = document.getElementById("bcInterval");
+  Object.keys(BC_INTERVALS).forEach(i => bcIntervalSel.add(new Option(i, i)));
+  bcIntervalSel.value = state.bcInterval;
+
   const tuningSel = document.getElementById("tuning");
   Object.keys(TUNINGS).forEach(t => tuningSel.add(new Option(t, t)));
   tuningSel.value = state.tuning;
@@ -295,10 +371,12 @@ function renderInfo() {
   const def = currentDefinition();
   notes.forEach((n, i) => {
     const chip = document.createElement("span");
-    chip.className = "note-chip" + (i === 0 ? " root" : "");
+    const isRoot = i === 0;
+    const isChain = !isRoot && isChainNote(n);
+    chip.className = "note-chip" + (isRoot ? " root" : isChain ? " chain" : "");
     chip.textContent = state.showIntervals ? def.degrees[i] : n;
     const col = noteColor(n);
-    if (col && i !== 0) {
+    if (col && !isRoot && !isChain) {
       chip.style.background = col;
       chip.style.borderColor = col;
       chip.style.color = "#1b1d21";
@@ -340,6 +418,22 @@ function renderFretboard() {
   bg.setAttribute("style", "fill: var(--board)");
   bg.setAttribute("rx", "3");
   svg.appendChild(bg);
+
+  // Zone overlays — translucent fret-range bands over the board background.
+  if (state.showZones) {
+    ZONES.forEach(z => {
+      const from = z.from;
+      const to = Math.min(z.to, state.fretCount);
+      if (from > state.fretCount) return;
+      const rect = document.createElementNS(svgNS, "rect");
+      rect.setAttribute("x", marginLeft + (from - 1) * fretWidth);
+      rect.setAttribute("y", marginTop - 2);
+      rect.setAttribute("width", (to - from + 1) * fretWidth);
+      rect.setAttribute("height", stringSpacing * (numStrings - 1) + 4);
+      rect.setAttribute("style", `fill: ${z.fill}`);
+      svg.appendChild(rect);
+    });
+  }
 
   // Inlays — defined here, drawn below (after any empty cells in checker mode,
   // so they remain visible).
@@ -466,8 +560,12 @@ function renderFretboard() {
         : marginLeft + (f - 0.5) * fretWidth;
 
       const isRoot = noteAtFret === rootName;
+      const isChain = !isRoot && isChainNote(noteAtFret);
 
-      const paletteColor = noteColor(noteAtFret);
+      // In block-chain scale mode the chain degree gets its own color and
+      // overrides the palette; in intervals mode the palette still applies.
+      const paletteColor = isChain ? null : noteColor(noteAtFret);
+      const roleClass = isRoot ? " root" : isChain ? " chain" : "";
 
       if (state.viewStyle === "checker" && f > 0) {
         const rect = document.createElementNS(svgNS, "rect");
@@ -476,7 +574,7 @@ function renderFretboard() {
         rect.setAttribute("width", fretWidth - 4);
         rect.setAttribute("height", cellHeight);
         rect.setAttribute("rx", 2);
-        rect.setAttribute("class", "note-cell" + (isRoot ? " root" : ""));
+        rect.setAttribute("class", "note-cell" + roleClass);
         if (paletteColor) rect.setAttribute("style", `fill: ${paletteColor}`);
         svg.appendChild(rect);
       } else {
@@ -484,7 +582,7 @@ function renderFretboard() {
         dot.setAttribute("cx", x);
         dot.setAttribute("cy", y);
         dot.setAttribute("r", 11);
-        dot.setAttribute("class", "note-dot" + (isRoot ? " root" : ""));
+        dot.setAttribute("class", "note-dot" + roleClass);
         if (paletteColor) dot.setAttribute("style", `fill: ${paletteColor}`);
         svg.appendChild(dot);
       }
@@ -540,13 +638,21 @@ function init() {
   document.querySelectorAll(".mode-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       state.mode = btn.dataset.mode;
-      document.querySelectorAll(".mode-btn").forEach(b =>
-        b.classList.toggle("active", b.dataset.mode === state.mode));
-      document.getElementById("scaleField").classList.toggle("hidden", state.mode !== "scale");
-      document.getElementById("chordField").classList.toggle("hidden", state.mode !== "chord");
-      document.getElementById("arpField").classList.toggle("hidden", state.mode !== "arpeggio");
+      applyStateToControls();
       render();
     });
+  });
+
+  document.getElementById("bcView").addEventListener("change", e => {
+    state.bcView = e.target.value;
+    applyStateToControls();
+    render();
+  });
+  document.getElementById("bcMode").addEventListener("change", e => {
+    state.bcMode = e.target.value; render();
+  });
+  document.getElementById("bcInterval").addEventListener("change", e => {
+    state.bcInterval = e.target.value; render();
   });
 
   document.getElementById("tuning").addEventListener("change", e => {
@@ -554,6 +660,9 @@ function init() {
   });
   document.getElementById("showIntervals").addEventListener("change", e => {
     state.showIntervals = e.target.checked; render();
+  });
+  document.getElementById("showZones").addEventListener("change", e => {
+    state.showZones = e.target.checked; render();
   });
   document.getElementById("viewStyle").addEventListener("change", e => {
     state.viewStyle = e.target.value; render();

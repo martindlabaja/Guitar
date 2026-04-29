@@ -17,6 +17,7 @@
       <button id="modeScale" class="mode-btn active" data-mode="scale">Scale</button>
       <button id="modeChord" class="mode-btn" data-mode="chord">Chord</button>
       <button id="modeArp" class="mode-btn" data-mode="arpeggio">Arpeggio</button>
+      <button id="modeBC" class="mode-btn" data-mode="blockchain">Block-Chain</button>
     </div>
 
     <div class="root-field">
@@ -39,6 +40,24 @@
       <select id="arpeggio"></select>
     </label>
 
+    <label id="bcViewField" class="hidden">
+      View
+      <select id="bcView">
+        <option value="scale" selected>Scale</option>
+        <option value="intervals">Intervals</option>
+      </select>
+    </label>
+
+    <label id="bcModeField" class="hidden">
+      Mode
+      <select id="bcMode"></select>
+    </label>
+
+    <label id="bcIntervalField" class="hidden">
+      Interval
+      <select id="bcInterval"></select>
+    </label>
+
     <label>
       Tuning
       <select id="tuning"></select>
@@ -47,6 +66,11 @@
     <label class="checkbox">
       <input type="checkbox" id="showIntervals" />
       Show intervals
+    </label>
+
+    <label class="checkbox">
+      <input type="checkbox" id="showZones" />
+      Show zones
     </label>
 
     <label>
