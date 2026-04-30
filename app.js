@@ -119,6 +119,8 @@ const state = {
   tuning: "All Fourths Low (D# G# C# F# B E)",
   showIntervals: false,
   showZones: false,
+  showBlock: false,
+  extraStrings: 0,
   viewStyle: "dots", // "dots" | "checker"
   colorMode: "root", // "root" | "palette"
   fretCount: DEFAULT_FRETS,
@@ -145,6 +147,7 @@ function loadSettings() {
       if (!BC_MODES[state.bcMode]) state.bcMode = "Major (Ionian)";
       if (!BC_INTERVALS[state.bcInterval]) state.bcInterval = "Perfect 5th (5)";
       if (!TUNINGS[state.tuning]) state.tuning = "All Fourths Low (D# G# C# F# B E)";
+      if (![0, 2, 4, 6].includes(state.extraStrings)) state.extraStrings = 0;
     }
     if (saved.metronome) {
       for (const k of Object.keys(metronome)) {
@@ -271,6 +274,9 @@ function applyStateToControls() {
   document.getElementById("bcIntervalField").classList.toggle("hidden", !(inBC && state.bcView === "intervals"));
   document.getElementById("showIntervals").checked = state.showIntervals;
   document.getElementById("showZones").checked = state.showZones;
+  document.getElementById("showBlock").checked = state.showBlock;
+  const extraSel = document.getElementById("extraStrings");
+  if (extraSel) extraSel.value = String(state.extraStrings || 0);
   const bcViewSel = document.getElementById("bcView");
   if (bcViewSel) bcViewSel.value = state.bcView;
   const styleSel = document.getElementById("viewStyle");
@@ -387,7 +393,15 @@ function renderInfo() {
 
 // --- Render fretboard SVG ---
 function renderFretboard() {
-  const tuning = TUNINGS[state.tuning]; // index 0 = low E (6th string)
+  const baseTuning = TUNINGS[state.tuning]; // index 0 = low E (6th string)
+  const pad = Math.max(0, Number(state.extraStrings) || 0);
+  // Pad-mode continues the pattern in 4ths (5 semis between adjacent strings)
+  // above the highest and below the lowest tuned string.
+  const tuning = baseTuning.slice();
+  for (let i = 0; i < pad; i++) {
+    tuning.unshift(NOTES[(noteIndex(tuning[0]) - 5 + 12) % 12]);
+    tuning.push(NOTES[(noteIndex(tuning[tuning.length - 1]) + 5) % 12]);
+  }
   const notes = new Set(currentNotes());
   const rootName = NOTES[noteIndex(state.root)];
 
@@ -598,6 +612,59 @@ function renderFretboard() {
     }
   }
 
+  // Block outlines — every 2-string × 5-fret tile that contains a root anchor,
+  // including tiles whose anchor or upper string falls outside the visible
+  // board. Off-board portions are clipped; the on-board slice still renders.
+  if (state.showBlock) {
+    const rootIdx = noteIndex(rootName);
+    // visS = "lower" (root) string of the block; block's upper string is visS-1.
+    // visS = numStrings  → phantom lower string below the board (upper visible).
+    // visS = 0           → top string is the lower; upper string is phantom
+    //                      above the board (only the top string portion shows).
+    for (let visS = numStrings; visS >= 0; visS--) {
+      let openIdx;
+      if (visS === numStrings) {
+        openIdx = (noteIndex(tuning[0]) - 5 + 12) % 12;
+      } else {
+        openIdx = noteIndex(tuning[numStrings - 1 - visS]);
+      }
+      for (let f = -4; f <= state.fretCount; f++) {
+        if (((openIdx + f) % 12 + 12) % 12 !== rootIdx) continue;
+        const startFret = Math.max(1, f);
+        const endFret = Math.min(state.fretCount, f + 4);
+        if (startFret > endFret) continue;
+        const upperVis = visS - 1;
+        const lowerOnBoard = visS < numStrings;
+        const upperOnBoard = upperVis >= 0;
+        if (!lowerOnBoard && !upperOnBoard) continue;
+        const x = marginLeft + (startFret - 1) * fretWidth + 2;
+        const w = (endFret - startFret + 1) * fretWidth - 4;
+        let yTop, height;
+        if (lowerOnBoard && upperOnBoard) {
+          yTop = marginTop + upperVis * stringSpacing - cellHeight / 2;
+          height = stringSpacing + cellHeight;
+        } else if (lowerOnBoard) {
+          // upper is phantom above board — show only the lower string row
+          yTop = marginTop + visS * stringSpacing - cellHeight / 2;
+          height = cellHeight;
+        } else {
+          // lower is phantom below board — show only the upper string row
+          yTop = marginTop + upperVis * stringSpacing - cellHeight / 2;
+          height = cellHeight;
+        }
+        const rect = document.createElementNS(svgNS, "rect");
+        rect.setAttribute("x", x);
+        rect.setAttribute("y", yTop);
+        rect.setAttribute("width", w);
+        rect.setAttribute("height", height);
+        rect.setAttribute("rx", 8);
+        rect.setAttribute("ry", 8);
+        rect.setAttribute("class", "block-outline");
+        svg.appendChild(rect);
+      }
+    }
+  }
+
   const container = document.getElementById("fretboard");
   container.innerHTML = "";
   container.appendChild(svg);
@@ -664,6 +731,9 @@ function init() {
   document.getElementById("showZones").addEventListener("change", e => {
     state.showZones = e.target.checked; render();
   });
+  document.getElementById("showBlock").addEventListener("change", e => {
+    state.showBlock = e.target.checked; render();
+  });
   document.getElementById("viewStyle").addEventListener("change", e => {
     state.viewStyle = e.target.value; render();
   });
@@ -672,6 +742,9 @@ function init() {
   });
   document.getElementById("fretCount").addEventListener("change", e => {
     state.fretCount = Number(e.target.value); render();
+  });
+  document.getElementById("extraStrings").addEventListener("change", e => {
+    state.extraStrings = Number(e.target.value); render();
   });
 
   render();
