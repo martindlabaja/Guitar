@@ -219,6 +219,7 @@ const state = {
   showIntervals: false,
   showZones: false,
   showBlock: false,
+  selectedBlocks: [],        // ids of blocks the user clicked to filter by
   extraStrings: 0,
   viewStyle: "dots", // "dots" | "checker"
   colorMode: "root", // "root" | "palette"
@@ -261,6 +262,9 @@ function loadSettings() {
       if (!BC_INTERVALS[state.bcInterval]) state.bcInterval = "Perfect 5th (5)";
       if (!TUNINGS[state.tuning]) state.tuning = "All Fourths Low (D# G# C# F# B E)";
       if (![0, 2, 4, 6].includes(state.extraStrings)) state.extraStrings = 0;
+      state.selectedBlocks = Array.isArray(state.selectedBlocks)
+        ? state.selectedBlocks.filter(id => typeof id === "string")
+        : [];
     }
     if (saved.metronome) {
       for (const k of Object.keys(metronome)) {
@@ -413,6 +417,7 @@ function renderRootButtons() {
     btn.title = FLAT_EQUIV[n] ? `${n} / ${FLAT_EQUIV[n]}` : n;
     btn.addEventListener("click", () => {
       state.root = n;
+      clearBlockFilter();
       updateRootButtons();
       render();
     });
@@ -430,6 +435,7 @@ function shiftRoot(direction) {
   if (idx < 0) return;
   const next = (idx + direction + NOTES.length) % NOTES.length;
   state.root = NOTES[next];
+  clearBlockFilter();
   updateRootButtons();
   render();
 }
@@ -508,6 +514,78 @@ function renderInfo() {
     }
     container.appendChild(chip);
   });
+}
+
+// --- Block filter ---
+// A block is identified by the string it is anchored on and its anchor fret,
+// never by its on-screen position, so a selection survives a change to the
+// fret count or to the number of padded strings.
+function blockId(absString, anchorFret) {
+  return `${absString}:${anchorFret}`;
+}
+
+// Every 2-string × 5-fret tile that contains a root anchor, including tiles
+// whose anchor or upper string falls outside the visible board. Ordered from
+// the lowest string up, so upper blocks paint (and are clicked) on top.
+function computeBlocks(tuning, numStrings, pad, rootIdx, fretCount) {
+  const blocks = [];
+  // visS = "lower" (root) string of the block; block's upper string is visS-1.
+  // visS = numStrings  → phantom lower string below the board (upper visible).
+  // visS = 0           → top string is the lower; upper string is phantom
+  //                      above the board (only the top string portion shows).
+  for (let visS = numStrings; visS >= 0; visS--) {
+    const openIdx = visS === numStrings
+      ? (noteIndex(tuning[0]) - 5 + 12) % 12
+      : noteIndex(tuning[numStrings - 1 - visS]);
+    for (let f = -4; f <= fretCount; f++) {
+      if (((openIdx + f) % 12 + 12) % 12 !== rootIdx) continue;
+      const startFret = Math.max(1, f);
+      const endFret = Math.min(fretCount, f + 4);
+      if (startFret > endFret) continue;
+      const upperVis = visS - 1;
+      const lowerOnBoard = visS < numStrings;
+      const upperOnBoard = upperVis >= 0;
+      if (!lowerOnBoard && !upperOnBoard) continue;
+      blocks.push({
+        // Padded strings are prepended, so subtracting the pad keeps the id
+        // pinned to the same physical string as padding is added or removed.
+        id: blockId(numStrings - 1 - visS - pad, f),
+        visS, upperVis, startFret, endFret, lowerOnBoard, upperOnBoard,
+      });
+    }
+  }
+  return blocks;
+}
+
+function isBlockSelected(id) {
+  return state.selectedBlocks.includes(id);
+}
+
+function toggleBlock(id) {
+  const i = state.selectedBlocks.indexOf(id);
+  if (i >= 0) state.selectedBlocks.splice(i, 1);
+  else state.selectedBlocks.push(id);
+  render();
+}
+
+// Block anchors move with the root and with the tuning, so a filter picked in
+// one key means nothing in another — drop it when either changes.
+function clearBlockFilter() {
+  if (!state.selectedBlocks.length) return false;
+  state.selectedBlocks = [];
+  return true;
+}
+
+function updateBlockFilterUI() {
+  const field = document.getElementById("blockFilterField");
+  const hint = document.getElementById("blockHint");
+  const btn = document.getElementById("clearBlocks");
+  if (!field || !hint || !btn) return;
+  const n = state.selectedBlocks.length;
+  field.classList.toggle("hidden", !state.showBlock);
+  hint.classList.toggle("hidden", n > 0);
+  btn.classList.toggle("hidden", n === 0);
+  btn.textContent = `Clear filter (${n})`;
 }
 
 // --- Render fretboard SVG ---
@@ -658,6 +736,19 @@ function renderFretboard() {
   // Notes on strings
   const cellHeight = stringSpacing - 2;
 
+  // Blocks are worked out before the notes are drawn so that, when a filter is
+  // active, notes outside the selected blocks can be dimmed as they are laid
+  // down. A filter whose blocks have all scrolled off the board is ignored
+  // rather than greying out the whole neck.
+  const blocks = state.showBlock
+    ? computeBlocks(tuning, numStrings, pad, noteIndex(rootName), state.fretCount)
+    : [];
+  const activeBlocks = blocks.filter(b => isBlockSelected(b.id));
+  const filtering = activeBlocks.length > 0;
+  const inActiveBlock = (visS, fret) => activeBlocks.some(b =>
+    fret >= b.startFret && fret <= b.endFret &&
+    ((b.lowerOnBoard && visS === b.visS) || (b.upperOnBoard && visS === b.upperVis)));
+
   // In checker mode, lay down an empty rectangle for every fret-cell first
   // so that unhighlighted positions still read as a grid. Inlays are then
   // drawn on top so they remain visible.
@@ -694,11 +785,15 @@ function renderFretboard() {
 
       const isRoot = noteAtFret === rootName;
       const isChain = !isRoot && isChainNote(noteAtFret);
+      // Open notes sit off the board proper, so they belong to no block and
+      // fade with everything else while a filter is on.
+      const dim = filtering && !inActiveBlock(s, f);
 
       // In block-chain scale mode the chain degree gets its own color and
       // overrides the palette; in intervals mode the palette still applies.
-      const paletteColor = isChain ? null : noteColor(noteAtFret);
-      const roleClass = isRoot ? " root" : isChain ? " chain" : "";
+      // A dimmed note takes its grey from the stylesheet, not the palette.
+      const paletteColor = isChain || dim ? null : noteColor(noteAtFret);
+      const roleClass = (isRoot ? " root" : isChain ? " chain" : "") + (dim ? " dim" : "");
 
       if (state.viewStyle === "checker" && f > 0) {
         const rect = document.createElementNS(svgNS, "rect");
@@ -723,7 +818,7 @@ function renderFretboard() {
       const text = document.createElementNS(svgNS, "text");
       text.setAttribute("x", x);
       text.setAttribute("y", y);
-      text.setAttribute("class", "note-text");
+      text.setAttribute("class", "note-text" + (dim ? " dim" : ""));
       text.textContent = state.showIntervals
         ? degreeFor(noteAtFret)
         : noteAtFret;
@@ -731,57 +826,44 @@ function renderFretboard() {
     }
   }
 
-  // Block outlines — every 2-string × 5-fret tile that contains a root anchor,
-  // including tiles whose anchor or upper string falls outside the visible
-  // board. Off-board portions are clipped; the on-board slice still renders.
+  // Block outlines — clicking one toggles it into the block filter, which
+  // dims every note outside the selected blocks. Drawn last so the outlines
+  // sit above the notes and take the clicks.
   if (state.showBlock) {
-    const rootIdx = noteIndex(rootName);
-    // visS = "lower" (root) string of the block; block's upper string is visS-1.
-    // visS = numStrings  → phantom lower string below the board (upper visible).
-    // visS = 0           → top string is the lower; upper string is phantom
-    //                      above the board (only the top string portion shows).
-    for (let visS = numStrings; visS >= 0; visS--) {
-      let openIdx;
-      if (visS === numStrings) {
-        openIdx = (noteIndex(tuning[0]) - 5 + 12) % 12;
+    blocks.forEach(b => {
+      const x = marginLeft + (b.startFret - 1) * fretWidth + 2;
+      const w = (b.endFret - b.startFret + 1) * fretWidth - 4;
+      let yTop, height;
+      if (b.lowerOnBoard && b.upperOnBoard) {
+        yTop = marginTop + b.upperVis * stringSpacing - cellHeight / 2;
+        height = stringSpacing + cellHeight;
+      } else if (b.lowerOnBoard) {
+        // upper is phantom above board — show only the lower string row
+        yTop = marginTop + b.visS * stringSpacing - cellHeight / 2;
+        height = cellHeight;
       } else {
-        openIdx = noteIndex(tuning[numStrings - 1 - visS]);
+        // lower is phantom below board — show only the upper string row
+        yTop = marginTop + b.upperVis * stringSpacing - cellHeight / 2;
+        height = cellHeight;
       }
-      for (let f = -4; f <= state.fretCount; f++) {
-        if (((openIdx + f) % 12 + 12) % 12 !== rootIdx) continue;
-        const startFret = Math.max(1, f);
-        const endFret = Math.min(state.fretCount, f + 4);
-        if (startFret > endFret) continue;
-        const upperVis = visS - 1;
-        const lowerOnBoard = visS < numStrings;
-        const upperOnBoard = upperVis >= 0;
-        if (!lowerOnBoard && !upperOnBoard) continue;
-        const x = marginLeft + (startFret - 1) * fretWidth + 2;
-        const w = (endFret - startFret + 1) * fretWidth - 4;
-        let yTop, height;
-        if (lowerOnBoard && upperOnBoard) {
-          yTop = marginTop + upperVis * stringSpacing - cellHeight / 2;
-          height = stringSpacing + cellHeight;
-        } else if (lowerOnBoard) {
-          // upper is phantom above board — show only the lower string row
-          yTop = marginTop + visS * stringSpacing - cellHeight / 2;
-          height = cellHeight;
-        } else {
-          // lower is phantom below board — show only the upper string row
-          yTop = marginTop + upperVis * stringSpacing - cellHeight / 2;
-          height = cellHeight;
-        }
-        const rect = document.createElementNS(svgNS, "rect");
-        rect.setAttribute("x", x);
-        rect.setAttribute("y", yTop);
-        rect.setAttribute("width", w);
-        rect.setAttribute("height", height);
-        rect.setAttribute("rx", 8);
-        rect.setAttribute("ry", 8);
-        rect.setAttribute("class", "block-outline");
-        svg.appendChild(rect);
-      }
-    }
+      const selected = isBlockSelected(b.id);
+      const rect = document.createElementNS(svgNS, "rect");
+      rect.setAttribute("x", x);
+      rect.setAttribute("y", yTop);
+      rect.setAttribute("width", w);
+      rect.setAttribute("height", height);
+      rect.setAttribute("rx", 8);
+      rect.setAttribute("ry", 8);
+      rect.setAttribute("class", "block-outline"
+        + (selected ? " selected" : filtering ? " faded" : ""));
+      const tip = document.createElementNS(svgNS, "title");
+      tip.textContent = selected
+        ? "Click to drop this block from the filter"
+        : "Click to filter the board down to this block";
+      rect.appendChild(tip);
+      rect.addEventListener("click", () => toggleBlock(b.id));
+      svg.appendChild(rect);
+    });
   }
 
   const container = document.getElementById("fretboard");
@@ -793,6 +875,7 @@ function renderFretboard() {
 function render() {
   renderInfo();
   renderFretboard();
+  updateBlockFilterUI();
   saveSettings();
 }
 
@@ -809,6 +892,7 @@ function init() {
     else if (e.key === "ArrowRight") { e.preventDefault(); shiftRoot(1); }
     else if (e.key === "ArrowUp")    { e.preventDefault(); shiftSelection(-1); }
     else if (e.key === "ArrowDown")  { e.preventDefault(); shiftSelection(1); }
+    else if (e.key === "Escape")     { if (clearBlockFilter()) render(); }
   });
 
   document.getElementById("scale").addEventListener("change", e => {
@@ -842,7 +926,7 @@ function init() {
   });
 
   document.getElementById("tuning").addEventListener("change", e => {
-    state.tuning = e.target.value; render();
+    state.tuning = e.target.value; clearBlockFilter(); render();
   });
   document.getElementById("showIntervals").addEventListener("change", e => {
     state.showIntervals = e.target.checked; render();
@@ -851,7 +935,12 @@ function init() {
     state.showZones = e.target.checked; render();
   });
   document.getElementById("showBlock").addEventListener("change", e => {
+    // The filter is kept, not cleared — it simply pauses while the blocks are
+    // hidden and comes back with them.
     state.showBlock = e.target.checked; render();
+  });
+  document.getElementById("clearBlocks").addEventListener("click", () => {
+    if (clearBlockFilter()) render();
   });
   document.getElementById("viewStyle").addEventListener("change", e => {
     state.viewStyle = e.target.value; render();
