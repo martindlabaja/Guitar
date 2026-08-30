@@ -2,63 +2,162 @@
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FLAT_EQUIV = { "C#": "Db", "D#": "Eb", "F#": "Gb", "G#": "Ab", "A#": "Bb" };
 
-// Scale definitions as interval patterns (semitones from root)
-// Chord definitions — intervals from root in semitones
+// Chord definitions — intervals from root in semitones.
+// Extensions are stored folded into one octave (9 = 2, 11 = 5, 13 = 9); the
+// `degrees` labels carry the real name. `group` drives the <optgroup> split.
 const CHORDS = {
-  "Major":            { intervals: [0, 4, 7],         degrees: ["1", "3", "5"] },
-  "Minor":            { intervals: [0, 3, 7],         degrees: ["1", "b3", "5"] },
-  "Sus2":             { intervals: [0, 2, 7],         degrees: ["1", "2", "5"] },
-  "Sus4":             { intervals: [0, 5, 7],         degrees: ["1", "4", "5"] },
-  "Diminished":       { intervals: [0, 3, 6],         degrees: ["1", "b3", "b5"] },
-  "Augmented":        { intervals: [0, 4, 8],         degrees: ["1", "3", "#5"] },
-  "6":                { intervals: [0, 4, 7, 9],      degrees: ["1", "3", "5", "6"] },
-  "Minor 6":          { intervals: [0, 3, 7, 9],      degrees: ["1", "b3", "5", "6"] },
-  "7 (Dominant)":     { intervals: [0, 4, 7, 10],     degrees: ["1", "3", "5", "b7"] },
-  "Major 7":          { intervals: [0, 4, 7, 11],     degrees: ["1", "3", "5", "7"] },
-  "Minor 7":          { intervals: [0, 3, 7, 10],     degrees: ["1", "b3", "5", "b7"] },
-  "Minor Major 7":    { intervals: [0, 3, 7, 11],     degrees: ["1", "b3", "5", "7"] },
-  "Diminished 7":     { intervals: [0, 3, 6, 9],      degrees: ["1", "b3", "b5", "bb7"] },
-  "Half-Diminished (m7b5)": { intervals: [0, 3, 6, 10], degrees: ["1", "b3", "b5", "b7"] },
-  "7sus4":            { intervals: [0, 5, 7, 10],     degrees: ["1", "4", "5", "b7"] },
-  "Add9":             { intervals: [0, 4, 7, 2],      degrees: ["1", "3", "5", "9"] },
-  "Minor Add9":       { intervals: [0, 3, 7, 2],      degrees: ["1", "b3", "5", "9"] },
-  "9":                { intervals: [0, 4, 7, 10, 2],  degrees: ["1", "3", "5", "b7", "9"] },
-  "Major 9":          { intervals: [0, 4, 7, 11, 2],  degrees: ["1", "3", "5", "7", "9"] },
-  "Minor 9":          { intervals: [0, 3, 7, 10, 2],  degrees: ["1", "b3", "5", "b7", "9"] },
+  // --- Triads ---
+  "Major":            { group: "Triads", intervals: [0, 4, 7],  degrees: ["1", "3", "5"] },
+  "Minor":            { group: "Triads", intervals: [0, 3, 7],  degrees: ["1", "b3", "5"] },
+  "Sus2":             { group: "Triads", intervals: [0, 2, 7],  degrees: ["1", "2", "5"] },
+  "Sus4":             { group: "Triads", intervals: [0, 5, 7],  degrees: ["1", "4", "5"] },
+  "Diminished":       { group: "Triads", intervals: [0, 3, 6],  degrees: ["1", "b3", "b5"] },
+  "Augmented":        { group: "Triads", intervals: [0, 4, 8],  degrees: ["1", "3", "#5"] },
+
+  // --- Sixths & sevenths ---
+  "6 (Major)":        { group: "Sixths & Sevenths", intervals: [0, 4, 7, 9],  degrees: ["1", "3", "5", "6"] },
+  "Minor 6":          { group: "Sixths & Sevenths", intervals: [0, 3, 7, 9],  degrees: ["1", "b3", "5", "6"] },
+  "7 (Dominant)":     { group: "Sixths & Sevenths", intervals: [0, 4, 7, 10], degrees: ["1", "3", "5", "b7"] },
+  "Major 7":          { group: "Sixths & Sevenths", intervals: [0, 4, 7, 11], degrees: ["1", "3", "5", "7"] },
+  "Minor 7":          { group: "Sixths & Sevenths", intervals: [0, 3, 7, 10], degrees: ["1", "b3", "5", "b7"] },
+  "Minor Major 7":    { group: "Sixths & Sevenths", intervals: [0, 3, 7, 11], degrees: ["1", "b3", "5", "7"] },
+  "Diminished 7":     { group: "Sixths & Sevenths", intervals: [0, 3, 6, 9],  degrees: ["1", "b3", "b5", "bb7"] },
+  "Half-Diminished (m7b5)": { group: "Sixths & Sevenths", intervals: [0, 3, 6, 10], degrees: ["1", "b3", "b5", "b7"] },
+  "Diminished Major 7": { group: "Sixths & Sevenths", intervals: [0, 3, 6, 11], degrees: ["1", "b3", "b5", "7"] },
+  "7b5":              { group: "Sixths & Sevenths", intervals: [0, 4, 6, 10], degrees: ["1", "3", "b5", "b7"] },
+  "Augmented 7 (7#5)": { group: "Sixths & Sevenths", intervals: [0, 4, 8, 10], degrees: ["1", "3", "#5", "b7"] },
+  "Augmented Major 7 (maj7#5)": { group: "Sixths & Sevenths", intervals: [0, 4, 8, 11], degrees: ["1", "3", "#5", "7"] },
+  "7sus4":            { group: "Sixths & Sevenths", intervals: [0, 5, 7, 10], degrees: ["1", "4", "5", "b7"] },
+
+  // --- Ninths, elevenths & added tones ---
+  "Add9":             { group: "Ninths & Elevenths", intervals: [0, 4, 7, 2],  degrees: ["1", "3", "5", "9"] },
+  "Minor Add9":       { group: "Ninths & Elevenths", intervals: [0, 3, 7, 2],  degrees: ["1", "b3", "5", "9"] },
+  "6/9":              { group: "Ninths & Elevenths", intervals: [0, 4, 7, 9, 2], degrees: ["1", "3", "5", "6", "9"] },
+  "Minor 6/9":        { group: "Ninths & Elevenths", intervals: [0, 3, 7, 9, 2], degrees: ["1", "b3", "5", "6", "9"] },
+  "9 (Dominant)":     { group: "Ninths & Elevenths", intervals: [0, 4, 7, 10, 2], degrees: ["1", "3", "5", "b7", "9"] },
+  "Major 9":          { group: "Ninths & Elevenths", intervals: [0, 4, 7, 11, 2], degrees: ["1", "3", "5", "7", "9"] },
+  "Minor 9":          { group: "Ninths & Elevenths", intervals: [0, 3, 7, 10, 2], degrees: ["1", "b3", "5", "b7", "9"] },
+  "Minor Major 9":    { group: "Ninths & Elevenths", intervals: [0, 3, 7, 11, 2], degrees: ["1", "b3", "5", "7", "9"] },
+  "9sus4":            { group: "Ninths & Elevenths", intervals: [0, 5, 7, 10, 2], degrees: ["1", "4", "5", "b7", "9"] },
+  "Major 7#11":       { group: "Ninths & Elevenths", intervals: [0, 4, 7, 11, 6], degrees: ["1", "3", "5", "7", "#11"] },
+  "Major 9#11":       { group: "Ninths & Elevenths", intervals: [0, 4, 7, 11, 2, 6], degrees: ["1", "3", "5", "7", "9", "#11"] },
+  "9#11":             { group: "Ninths & Elevenths", intervals: [0, 4, 7, 10, 2, 6], degrees: ["1", "3", "5", "b7", "9", "#11"] },
+  "11 (no 3rd)":      { group: "Ninths & Elevenths", intervals: [0, 7, 10, 2, 5], degrees: ["1", "5", "b7", "9", "11"] },
+  "Minor 11":         { group: "Ninths & Elevenths", intervals: [0, 3, 7, 10, 2, 5], degrees: ["1", "b3", "5", "b7", "9", "11"] },
+
+  // --- Thirteenths ---
+  "13 (Dominant)":    { group: "Thirteenths", intervals: [0, 4, 7, 10, 2, 9], degrees: ["1", "3", "5", "b7", "9", "13"] },
+  "Major 13":         { group: "Thirteenths", intervals: [0, 4, 7, 11, 2, 9], degrees: ["1", "3", "5", "7", "9", "13"] },
+  "Minor 13":         { group: "Thirteenths", intervals: [0, 3, 7, 10, 2, 9], degrees: ["1", "b3", "5", "b7", "9", "13"] },
+  "13sus4":           { group: "Thirteenths", intervals: [0, 5, 7, 10, 2, 9], degrees: ["1", "4", "5", "b7", "9", "13"] },
+  "13#11":            { group: "Thirteenths", intervals: [0, 4, 7, 10, 2, 6, 9], degrees: ["1", "3", "5", "b7", "9", "#11", "13"] },
+
+  // --- Altered dominants ---
+  "7b9":              { group: "Altered Dominants", intervals: [0, 4, 7, 10, 1], degrees: ["1", "3", "5", "b7", "b9"] },
+  "7#9":              { group: "Altered Dominants", intervals: [0, 4, 7, 10, 3], degrees: ["1", "3", "5", "b7", "#9"] },
+  "7#11":             { group: "Altered Dominants", intervals: [0, 4, 7, 10, 6], degrees: ["1", "3", "5", "b7", "#11"] },
+  "7b13":             { group: "Altered Dominants", intervals: [0, 4, 7, 10, 8], degrees: ["1", "3", "5", "b7", "b13"] },
+  "7b9b13":           { group: "Altered Dominants", intervals: [0, 4, 7, 10, 1, 8], degrees: ["1", "3", "5", "b7", "b9", "b13"] },
+  "13b9":             { group: "Altered Dominants", intervals: [0, 4, 7, 10, 1, 9], degrees: ["1", "3", "5", "b7", "b9", "13"] },
+  "7alt (7#9b13)":    { group: "Altered Dominants", intervals: [0, 4, 10, 3, 8], degrees: ["1", "3", "b7", "#9", "b13"] },
 };
 
 // Arpeggio definitions — same interval concept, curated set commonly practiced as arps
 const ARPEGGIOS = {
-  "Major Triad":          { intervals: [0, 4, 7],        degrees: ["1", "3", "5"] },
-  "Minor Triad":          { intervals: [0, 3, 7],        degrees: ["1", "b3", "5"] },
-  "Diminished Triad":     { intervals: [0, 3, 6],        degrees: ["1", "b3", "b5"] },
-  "Augmented Triad":      { intervals: [0, 4, 8],        degrees: ["1", "3", "#5"] },
-  "Major 6":              { intervals: [0, 4, 7, 9],     degrees: ["1", "3", "5", "6"] },
-  "Minor 6":              { intervals: [0, 3, 7, 9],     degrees: ["1", "b3", "5", "6"] },
-  "Major 7":              { intervals: [0, 4, 7, 11],    degrees: ["1", "3", "5", "7"] },
-  "Dominant 7":           { intervals: [0, 4, 7, 10],    degrees: ["1", "3", "5", "b7"] },
-  "Minor 7":              { intervals: [0, 3, 7, 10],    degrees: ["1", "b3", "5", "b7"] },
-  "Minor Major 7":        { intervals: [0, 3, 7, 11],    degrees: ["1", "b3", "5", "7"] },
-  "Half-Diminished (m7b5)": { intervals: [0, 3, 6, 10],  degrees: ["1", "b3", "b5", "b7"] },
-  "Diminished 7":         { intervals: [0, 3, 6, 9],     degrees: ["1", "b3", "b5", "bb7"] },
-  "Major 9":              { intervals: [0, 4, 7, 11, 2], degrees: ["1", "3", "5", "7", "9"] },
-  "Dominant 9":           { intervals: [0, 4, 7, 10, 2], degrees: ["1", "3", "5", "b7", "9"] },
-  "Minor 9":              { intervals: [0, 3, 7, 10, 2], degrees: ["1", "b3", "5", "b7", "9"] },
+  "Major Triad":          { group: "Triads", intervals: [0, 4, 7], degrees: ["1", "3", "5"] },
+  "Minor Triad":          { group: "Triads", intervals: [0, 3, 7], degrees: ["1", "b3", "5"] },
+  "Diminished Triad":     { group: "Triads", intervals: [0, 3, 6], degrees: ["1", "b3", "b5"] },
+  "Augmented Triad":      { group: "Triads", intervals: [0, 4, 8], degrees: ["1", "3", "#5"] },
+
+  "Major 6":              { group: "Sixths & Sevenths", intervals: [0, 4, 7, 9],  degrees: ["1", "3", "5", "6"] },
+  "Minor 6":              { group: "Sixths & Sevenths", intervals: [0, 3, 7, 9],  degrees: ["1", "b3", "5", "6"] },
+  "Major 7":              { group: "Sixths & Sevenths", intervals: [0, 4, 7, 11], degrees: ["1", "3", "5", "7"] },
+  "Dominant 7":           { group: "Sixths & Sevenths", intervals: [0, 4, 7, 10], degrees: ["1", "3", "5", "b7"] },
+  "Minor 7":              { group: "Sixths & Sevenths", intervals: [0, 3, 7, 10], degrees: ["1", "b3", "5", "b7"] },
+  "Minor Major 7":        { group: "Sixths & Sevenths", intervals: [0, 3, 7, 11], degrees: ["1", "b3", "5", "7"] },
+  "Half-Diminished (m7b5)": { group: "Sixths & Sevenths", intervals: [0, 3, 6, 10], degrees: ["1", "b3", "b5", "b7"] },
+  "Diminished 7":         { group: "Sixths & Sevenths", intervals: [0, 3, 6, 9],  degrees: ["1", "b3", "b5", "bb7"] },
+  "Augmented 7 (7#5)":    { group: "Sixths & Sevenths", intervals: [0, 4, 8, 10], degrees: ["1", "3", "#5", "b7"] },
+  "Augmented Major 7":    { group: "Sixths & Sevenths", intervals: [0, 4, 8, 11], degrees: ["1", "3", "#5", "7"] },
+
+  "Major 9":              { group: "Extensions", intervals: [0, 4, 7, 11, 2], degrees: ["1", "3", "5", "7", "9"] },
+  "Dominant 9":           { group: "Extensions", intervals: [0, 4, 7, 10, 2], degrees: ["1", "3", "5", "b7", "9"] },
+  "Minor 9":              { group: "Extensions", intervals: [0, 3, 7, 10, 2], degrees: ["1", "b3", "5", "b7", "9"] },
+  "6/9":                  { group: "Extensions", intervals: [0, 4, 7, 9, 2],  degrees: ["1", "3", "5", "6", "9"] },
+  "Minor 11":             { group: "Extensions", intervals: [0, 3, 7, 10, 2, 5], degrees: ["1", "b3", "5", "b7", "9", "11"] },
+  "Major 7#11":           { group: "Extensions", intervals: [0, 4, 7, 11, 6], degrees: ["1", "3", "5", "7", "#11"] },
+  "Dominant 13":          { group: "Extensions", intervals: [0, 4, 7, 10, 2, 9], degrees: ["1", "3", "5", "b7", "9", "13"] },
+
+  "Dominant 7b9":         { group: "Altered Dominants", intervals: [0, 4, 7, 10, 1], degrees: ["1", "3", "5", "b7", "b9"] },
+  "Dominant 7#9":         { group: "Altered Dominants", intervals: [0, 4, 7, 10, 3], degrees: ["1", "3", "5", "b7", "#9"] },
+  "Dominant 7#11":        { group: "Altered Dominants", intervals: [0, 4, 7, 10, 6], degrees: ["1", "3", "5", "b7", "#11"] },
+  "Dominant 7alt":        { group: "Altered Dominants", intervals: [0, 4, 10, 3, 8], degrees: ["1", "3", "b7", "#9", "b13"] },
 };
 
+// Scale definitions — intervals from root in semitones, one octave, ascending.
+// `group` drives the <optgroup> split in the dropdown. The modal families are
+// listed in mode order (I, II, III...) so the arrow keys walk the parent scale.
 const SCALES = {
-  "Major (Ionian)":     { intervals: [0, 2, 4, 5, 7, 9, 11],  degrees: ["1", "2", "3", "4", "5", "6", "7"] },
-  "Natural Minor":      { intervals: [0, 2, 3, 5, 7, 8, 10],  degrees: ["1", "2", "b3", "4", "5", "b6", "b7"] },
-  "Harmonic Minor":     { intervals: [0, 2, 3, 5, 7, 8, 11],  degrees: ["1", "2", "b3", "4", "5", "b6", "7"] },
-  "Melodic Minor":      { intervals: [0, 2, 3, 5, 7, 9, 11],  degrees: ["1", "2", "b3", "4", "5", "6", "7"] },
-  "Pentatonic Major":   { intervals: [0, 2, 4, 7, 9],         degrees: ["1", "2", "3", "5", "6"] },
-  "Pentatonic Minor":   { intervals: [0, 3, 5, 7, 10],        degrees: ["1", "b3", "4", "5", "b7"] },
-  "Blues":              { intervals: [0, 3, 5, 6, 7, 10],     degrees: ["1", "b3", "4", "b5", "5", "b7"] },
-  "Dorian":             { intervals: [0, 2, 3, 5, 7, 9, 10],  degrees: ["1", "2", "b3", "4", "5", "6", "b7"] },
-  "Phrygian":           { intervals: [0, 1, 3, 5, 7, 8, 10],  degrees: ["1", "b2", "b3", "4", "5", "b6", "b7"] },
-  "Lydian":             { intervals: [0, 2, 4, 6, 7, 9, 11],  degrees: ["1", "2", "3", "#4", "5", "6", "7"] },
-  "Mixolydian":         { intervals: [0, 2, 4, 5, 7, 9, 10],  degrees: ["1", "2", "3", "4", "5", "6", "b7"] },
-  "Locrian":            { intervals: [0, 1, 3, 5, 6, 8, 10],  degrees: ["1", "b2", "b3", "4", "b5", "b6", "b7"] },
+  // --- Modes of the major scale ---
+  "Ionian (Major)":           { group: "Major Modes", intervals: [0, 2, 4, 5, 7, 9, 11],  degrees: ["1", "2", "3", "4", "5", "6", "7"] },
+  "Dorian":                   { group: "Major Modes", intervals: [0, 2, 3, 5, 7, 9, 10],  degrees: ["1", "2", "b3", "4", "5", "6", "b7"] },
+  "Phrygian":                 { group: "Major Modes", intervals: [0, 1, 3, 5, 7, 8, 10],  degrees: ["1", "b2", "b3", "4", "5", "b6", "b7"] },
+  "Lydian":                   { group: "Major Modes", intervals: [0, 2, 4, 6, 7, 9, 11],  degrees: ["1", "2", "3", "#4", "5", "6", "7"] },
+  "Mixolydian":               { group: "Major Modes", intervals: [0, 2, 4, 5, 7, 9, 10],  degrees: ["1", "2", "3", "4", "5", "6", "b7"] },
+  "Aeolian (Natural Minor)":  { group: "Major Modes", intervals: [0, 2, 3, 5, 7, 8, 10],  degrees: ["1", "2", "b3", "4", "5", "b6", "b7"] },
+  "Locrian":                  { group: "Major Modes", intervals: [0, 1, 3, 5, 6, 8, 10],  degrees: ["1", "b2", "b3", "4", "b5", "b6", "b7"] },
+
+  // --- Modes of the melodic minor scale (jazz minor) ---
+  "Melodic Minor":            { group: "Melodic Minor Modes", intervals: [0, 2, 3, 5, 7, 9, 11],  degrees: ["1", "2", "b3", "4", "5", "6", "7"] },
+  "Dorian b2":                { group: "Melodic Minor Modes", intervals: [0, 1, 3, 5, 7, 9, 10],  degrees: ["1", "b2", "b3", "4", "5", "6", "b7"] },
+  "Lydian Augmented":         { group: "Melodic Minor Modes", intervals: [0, 2, 4, 6, 8, 9, 11],  degrees: ["1", "2", "3", "#4", "#5", "6", "7"] },
+  "Lydian Dominant":          { group: "Melodic Minor Modes", intervals: [0, 2, 4, 6, 7, 9, 10],  degrees: ["1", "2", "3", "#4", "5", "6", "b7"] },
+  "Mixolydian b6":            { group: "Melodic Minor Modes", intervals: [0, 2, 4, 5, 7, 8, 10],  degrees: ["1", "2", "3", "4", "5", "b6", "b7"] },
+  "Locrian #2 (Half-Dim)":    { group: "Melodic Minor Modes", intervals: [0, 2, 3, 5, 6, 8, 10],  degrees: ["1", "2", "b3", "4", "b5", "b6", "b7"] },
+  "Altered (Super Locrian)":  { group: "Melodic Minor Modes", intervals: [0, 1, 3, 4, 6, 8, 10],  degrees: ["1", "b9", "#9", "3", "b5", "b13", "b7"] },
+
+  // --- Modes of the harmonic minor scale ---
+  "Harmonic Minor":           { group: "Harmonic Minor Modes", intervals: [0, 2, 3, 5, 7, 8, 11],  degrees: ["1", "2", "b3", "4", "5", "b6", "7"] },
+  "Locrian #6":               { group: "Harmonic Minor Modes", intervals: [0, 1, 3, 5, 6, 9, 10],  degrees: ["1", "b2", "b3", "4", "b5", "6", "b7"] },
+  "Ionian #5":                { group: "Harmonic Minor Modes", intervals: [0, 2, 4, 5, 8, 9, 11],  degrees: ["1", "2", "3", "4", "#5", "6", "7"] },
+  "Dorian #4 (Ukrainian)":    { group: "Harmonic Minor Modes", intervals: [0, 2, 3, 6, 7, 9, 10],  degrees: ["1", "2", "b3", "#4", "5", "6", "b7"] },
+  "Phrygian Dominant":        { group: "Harmonic Minor Modes", intervals: [0, 1, 4, 5, 7, 8, 10],  degrees: ["1", "b2", "3", "4", "5", "b6", "b7"] },
+  "Lydian #2":                { group: "Harmonic Minor Modes", intervals: [0, 3, 4, 6, 7, 9, 11],  degrees: ["1", "#2", "3", "#4", "5", "6", "7"] },
+  "Super Locrian bb7":        { group: "Harmonic Minor Modes", intervals: [0, 1, 3, 4, 6, 8, 9],   degrees: ["1", "b2", "b3", "b4", "b5", "b6", "bb7"] },
+
+  // --- Pentatonics & blues ---
+  "Major Pentatonic":         { group: "Pentatonic & Blues", intervals: [0, 2, 4, 7, 9],       degrees: ["1", "2", "3", "5", "6"] },
+  "Minor Pentatonic":         { group: "Pentatonic & Blues", intervals: [0, 3, 5, 7, 10],      degrees: ["1", "b3", "4", "5", "b7"] },
+  "Suspended (Egyptian)":     { group: "Pentatonic & Blues", intervals: [0, 2, 5, 7, 10],      degrees: ["1", "2", "4", "5", "b7"] },
+  "Blues Minor (Man Gong)":   { group: "Pentatonic & Blues", intervals: [0, 3, 5, 8, 10],      degrees: ["1", "b3", "4", "b6", "b7"] },
+  "Dominant Pentatonic":      { group: "Pentatonic & Blues", intervals: [0, 2, 4, 7, 10],      degrees: ["1", "2", "3", "5", "b7"] },
+  "Minor Blues":              { group: "Pentatonic & Blues", intervals: [0, 3, 5, 6, 7, 10],   degrees: ["1", "b3", "4", "b5", "5", "b7"] },
+  "Major Blues":              { group: "Pentatonic & Blues", intervals: [0, 2, 3, 4, 7, 9],    degrees: ["1", "2", "b3", "3", "5", "6"] },
+
+  // --- Symmetric scales ---
+  "Whole Tone":               { group: "Symmetric", intervals: [0, 2, 4, 6, 8, 10],              degrees: ["1", "2", "3", "#4", "#5", "b7"] },
+  "Diminished (Whole-Half)":  { group: "Symmetric", intervals: [0, 2, 3, 5, 6, 8, 9, 11],        degrees: ["1", "2", "b3", "4", "b5", "b6", "6", "7"] },
+  "Diminished (Half-Whole)":  { group: "Symmetric", intervals: [0, 1, 3, 4, 6, 7, 9, 10],        degrees: ["1", "b9", "#9", "3", "#11", "5", "13", "b7"] },
+  "Augmented":                { group: "Symmetric", intervals: [0, 3, 4, 7, 8, 11],              degrees: ["1", "#2", "3", "5", "#5", "7"] },
+  "Chromatic":                { group: "Symmetric", intervals: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], degrees: ["1", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7"] },
+
+  // --- Exotic & world ---
+  "Harmonic Major":           { group: "Exotic & World", intervals: [0, 2, 4, 5, 7, 8, 11],   degrees: ["1", "2", "3", "4", "5", "b6", "7"] },
+  "Double Harmonic":          { group: "Exotic & World", intervals: [0, 1, 4, 5, 7, 8, 11],   degrees: ["1", "b2", "3", "4", "5", "b6", "7"] },
+  "Hungarian Minor":          { group: "Exotic & World", intervals: [0, 2, 3, 6, 7, 8, 11],   degrees: ["1", "2", "b3", "#4", "5", "b6", "7"] },
+  "Hungarian Major":          { group: "Exotic & World", intervals: [0, 3, 4, 6, 7, 9, 10],   degrees: ["1", "#2", "3", "#4", "5", "6", "b7"] },
+  "Neapolitan Major":         { group: "Exotic & World", intervals: [0, 1, 3, 5, 7, 9, 11],   degrees: ["1", "b2", "b3", "4", "5", "6", "7"] },
+  "Neapolitan Minor":         { group: "Exotic & World", intervals: [0, 1, 3, 5, 7, 8, 11],   degrees: ["1", "b2", "b3", "4", "5", "b6", "7"] },
+  "Persian":                  { group: "Exotic & World", intervals: [0, 1, 4, 5, 6, 8, 11],   degrees: ["1", "b2", "3", "4", "b5", "b6", "7"] },
+  "Enigmatic":                { group: "Exotic & World", intervals: [0, 1, 4, 6, 8, 10, 11],  degrees: ["1", "b2", "3", "#4", "#5", "b7", "7"] },
+  "Prometheus":               { group: "Exotic & World", intervals: [0, 2, 4, 6, 9, 10],      degrees: ["1", "2", "3", "#4", "6", "b7"] },
+  "Spanish 8-Tone":           { group: "Exotic & World", intervals: [0, 1, 3, 4, 5, 6, 8, 10], degrees: ["1", "b2", "b3", "3", "4", "b5", "b6", "b7"] },
+  "Hirajoshi":                { group: "Exotic & World", intervals: [0, 2, 3, 7, 8],          degrees: ["1", "2", "b3", "5", "b6"] },
+  "In Sen":                   { group: "Exotic & World", intervals: [0, 1, 5, 7, 10],         degrees: ["1", "b2", "4", "5", "b7"] },
+  "Iwato":                    { group: "Exotic & World", intervals: [0, 1, 5, 6, 10],         degrees: ["1", "b2", "4", "b5", "b7"] },
+  "Kumoi":                    { group: "Exotic & World", intervals: [0, 2, 3, 7, 9],          degrees: ["1", "2", "b3", "5", "6"] },
+  "Balinese Pelog":           { group: "Exotic & World", intervals: [0, 1, 3, 7, 8],          degrees: ["1", "b2", "b3", "5", "b6"] },
+  "Ryukyu (Okinawan)":        { group: "Exotic & World", intervals: [0, 4, 5, 7, 11],         degrees: ["1", "3", "4", "5", "7"] },
 };
 
 const TUNINGS = {
@@ -110,7 +209,7 @@ const DEFAULT_FRETS = 15;
 const state = {
   mode: "scale",   // "scale" | "chord" | "arpeggio" | "blockchain"
   root: "A",
-  scale: "Natural Minor",
+  scale: "Aeolian (Natural Minor)",
   chord: "Major",
   arpeggio: "Major Triad",
   bcView: "scale",           // "scale" | "intervals"
@@ -141,7 +240,21 @@ function loadSettings() {
         if (saved.state[k] !== undefined) state[k] = saved.state[k];
       }
       // Validate dropdowns against current data — fall back to defaults
-      if (!SCALES[state.scale]) state.scale = "Natural Minor";
+      // Scales renamed when the modal/pentatonic families were added — map
+      // old saved values over so a stored selection is not silently reset.
+      const RENAMED_SCALES = {
+        "Major (Ionian)": "Ionian (Major)",
+        "Natural Minor": "Aeolian (Natural Minor)",
+        "Pentatonic Major": "Major Pentatonic",
+        "Pentatonic Minor": "Minor Pentatonic",
+        "Blues": "Minor Blues",
+      };
+      if (RENAMED_SCALES[state.scale]) state.scale = RENAMED_SCALES[state.scale];
+      if (!SCALES[state.scale]) state.scale = "Aeolian (Natural Minor)";
+      // Numeric-only chord keys ("6", "9", "13") sorted ahead of every other
+      // entry in the dropdown, so they were renamed — map old saved values over.
+      const RENAMED_CHORDS = { "6": "6 (Major)", "9": "9 (Dominant)", "13": "13 (Dominant)" };
+      if (RENAMED_CHORDS[state.chord]) state.chord = RENAMED_CHORDS[state.chord];
       if (!CHORDS[state.chord]) state.chord = "Major";
       if (!ARPEGGIOS[state.arpeggio]) state.arpeggio = "Major Triad";
       if (!BC_MODES[state.bcMode]) state.bcMode = "Major (Ionian)";
@@ -341,30 +454,36 @@ function shiftSelection(direction) {
   render();
 }
 
+// Fill a <select> from a definition dict, wrapping runs of entries that share
+// a `group` in an <optgroup> so the long chord list stays scannable. Dicts
+// without groups (scales, tunings) render as a plain flat list.
+function fillSelect(sel, dict, selected) {
+  let group;
+  let target = sel;
+  for (const [name, def] of Object.entries(dict)) {
+    const g = def && !Array.isArray(def) ? def.group : undefined;
+    if (g !== group) {
+      group = g;
+      target = sel;
+      if (g) {
+        const optgroup = document.createElement("optgroup");
+        optgroup.label = g;
+        sel.appendChild(optgroup);
+        target = optgroup;
+      }
+    }
+    target.appendChild(new Option(name, name));
+  }
+  sel.value = selected;
+}
+
 function populateSelects() {
-  const scaleSel = document.getElementById("scale");
-  Object.keys(SCALES).forEach(s => scaleSel.add(new Option(s, s)));
-  scaleSel.value = state.scale;
-
-  const chordSel = document.getElementById("chord");
-  Object.keys(CHORDS).forEach(c => chordSel.add(new Option(c, c)));
-  chordSel.value = state.chord;
-
-  const arpSel = document.getElementById("arpeggio");
-  Object.keys(ARPEGGIOS).forEach(a => arpSel.add(new Option(a, a)));
-  arpSel.value = state.arpeggio;
-
-  const bcModeSel = document.getElementById("bcMode");
-  Object.keys(BC_MODES).forEach(m => bcModeSel.add(new Option(m, m)));
-  bcModeSel.value = state.bcMode;
-
-  const bcIntervalSel = document.getElementById("bcInterval");
-  Object.keys(BC_INTERVALS).forEach(i => bcIntervalSel.add(new Option(i, i)));
-  bcIntervalSel.value = state.bcInterval;
-
-  const tuningSel = document.getElementById("tuning");
-  Object.keys(TUNINGS).forEach(t => tuningSel.add(new Option(t, t)));
-  tuningSel.value = state.tuning;
+  fillSelect(document.getElementById("scale"), SCALES, state.scale);
+  fillSelect(document.getElementById("chord"), CHORDS, state.chord);
+  fillSelect(document.getElementById("arpeggio"), ARPEGGIOS, state.arpeggio);
+  fillSelect(document.getElementById("bcMode"), BC_MODES, state.bcMode);
+  fillSelect(document.getElementById("bcInterval"), BC_INTERVALS, state.bcInterval);
+  fillSelect(document.getElementById("tuning"), TUNINGS, state.tuning);
 }
 
 // --- Render scale/chord info ---

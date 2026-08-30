@@ -486,3 +486,17 @@ main {
   background: var(--root-color);
   color: #fff;
 }
+
+/* Grouped dropdowns (scales/chords/arpeggios) — keep the popup on the dark theme
+   instead of falling back to the platform's light default. */
+.controls select option {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.controls select optgroup {
+  background: var(--bg);
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 600;
+}
