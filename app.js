@@ -160,6 +160,45 @@ const SCALES = {
   "Ryukyu (Okinawan)":        { group: "Exotic & World", intervals: [0, 4, 5, 7, 11],         degrees: ["1", "3", "4", "5", "7"] },
 };
 
+// Chord shapes keyed by their semitone set, used to name the chords a scale
+// contains once its tones are stacked in thirds. A shape that is not listed
+// here is still shown, spelled out as bare intervals.
+const INTERVAL_LABELS = ["1", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7"];
+
+// `upper` and `mark` drive the roman numeral: minor and diminished degrees are
+// written in lower case, diminished takes a ring and augmented a plus.
+const TRIAD_QUALITIES = {
+  "0,4,7": { suffix: "",      upper: true,  mark: "" },
+  "0,3,7": { suffix: "m",     upper: false, mark: "" },
+  "0,3,6": { suffix: "dim",   upper: false, mark: "°" },
+  "0,4,8": { suffix: "aug",   upper: true,  mark: "+" },
+  "0,2,7": { suffix: "sus2",  upper: true,  mark: "" },
+  "0,5,7": { suffix: "sus4",  upper: true,  mark: "" },
+  "0,4,6": { suffix: "(b5)",  upper: true,  mark: "" },
+  "0,3,8": { suffix: "m(#5)", upper: false, mark: "" },
+};
+
+const SEVENTH_QUALITIES = {
+  "0,4,7,11": "maj7",
+  "0,4,7,10": "7",
+  "0,3,7,10": "m7",
+  "0,3,6,10": "m7b5",
+  "0,3,6,9":  "dim7",
+  "0,3,7,11": "mMaj7",
+  "0,4,8,11": "maj7#5",
+  "0,4,8,10": "7#5",
+  "0,4,6,10": "7b5",
+  "0,3,6,11": "dim(maj7)",
+  "0,4,7,9":  "6",
+  "0,3,7,9":  "m6",
+  "0,5,7,10": "7sus4",
+  "0,2,7,10": "7sus2",
+  "0,5,7,11": "maj7sus4",
+  "0,2,7,11": "maj7sus2",
+};
+
+const ROMAN_NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII"];
+
 const TUNINGS = {
   "Standard (E A D G B E)": ["E", "A", "D", "G", "B", "E"],
   "Drop D (D A D G B E)":   ["D", "A", "D", "G", "B", "E"],
@@ -220,6 +259,9 @@ const state = {
   showZones: false,
   showBlock: false,
   selectedBlocks: [],        // ids of blocks the user clicked to filter by
+  // Scale a chord was loaded from, so the chord table survives the click that
+  // switched the board over to one of its chords: { root, scale, mode } | null
+  chordScale: null,
   extraStrings: 0,
   viewStyle: "dots", // "dots" | "checker"
   colorMode: "root", // "root" | "palette"
@@ -265,6 +307,11 @@ function loadSettings() {
       state.selectedBlocks = Array.isArray(state.selectedBlocks)
         ? state.selectedBlocks.filter(id => typeof id === "string")
         : [];
+      const from = state.chordScale;
+      state.chordScale = from && NOTES.includes(from.root)
+        && (from.mode === "blockchain" ? BC_MODES[from.scale] : SCALES[from.scale])
+        ? { root: from.root, scale: from.scale, mode: from.mode }
+        : null;
     }
     if (saved.metronome) {
       for (const k of Object.keys(metronome)) {
@@ -394,6 +441,13 @@ function applyStateToControls() {
   document.getElementById("showBlock").checked = state.showBlock;
   const extraSel = document.getElementById("extraStrings");
   if (extraSel) extraSel.value = String(state.extraStrings || 0);
+  // The chord table can change the selection behind the dropdowns' back.
+  for (const [id, value] of [["scale", state.scale], ["chord", state.chord],
+                             ["arpeggio", state.arpeggio], ["bcMode", state.bcMode],
+                             ["bcInterval", state.bcInterval]]) {
+    const sel = document.getElementById(id);
+    if (sel && sel.options && sel.options.length) sel.value = value;
+  }
   const bcViewSel = document.getElementById("bcView");
   if (bcViewSel) bcViewSel.value = state.bcView;
   const styleSel = document.getElementById("viewStyle");
@@ -514,6 +568,200 @@ function renderInfo() {
     }
     container.appendChild(chip);
   });
+}
+
+// --- Diatonic chords ---
+// The chords a scale contains, built the usual way: from each degree, stack
+// every other scale tone. Three tones give the triad, four the seventh — so
+// sevenths are only offered for seven-note scales, since with six the fourth
+// stacked tone lands back on the chord root.
+
+// Semitones above the chord root for a stack of `count` tones starting at
+// scale position `i`, wrapping round the octave.
+function stackedShape(intervals, i, count) {
+  const n = intervals.length;
+  const root = intervals[i];
+  const semis = [];
+  for (let k = 0; k < count; k++) {
+    const iv = intervals[(i + 2 * k) % n];
+    semis.push(((iv - root) % 12 + 12) % 12);
+  }
+  return semis;
+}
+
+// Semitone set to the CHORDS entry that draws it, so a chord in the table can
+// be loaded onto the board. Built on first use; the first entry to claim a
+// shape keeps it, which favours the plain triads at the top of CHORDS.
+let chordShapeIndex = null;
+function chordEntryForShape(semis) {
+  if (!chordShapeIndex) {
+    chordShapeIndex = {};
+    for (const [name, def] of Object.entries(CHORDS)) {
+      const key = [...new Set(def.intervals.map(iv => ((iv % 12) + 12) % 12))]
+        .sort((a, b) => a - b).join(",");
+      if (!(key in chordShapeIndex)) chordShapeIndex[key] = name;
+    }
+  }
+  return chordShapeIndex[[...semis].sort((a, b) => a - b).join(",")] ?? null;
+}
+
+function describeChord(rootIdx, semis, table) {
+  // A stack that repeats a tone folded back on itself and is not a chord.
+  if (new Set(semis).size !== semis.length) return null;
+  const entry = table[semis.join(",")];
+  const suffix = typeof entry === "string" ? entry : entry?.suffix;
+  return {
+    root: NOTES[rootIdx],
+    // The CHORDS entry this shape matches, if any — that is what a click loads.
+    chord: chordEntryForShape(semis),
+    name: suffix === undefined
+      ? `${NOTES[rootIdx]} (${semis.map(s => INTERVAL_LABELS[s]).join(" ")})`
+      : NOTES[rootIdx] + suffix,
+    notes: semis.map(s => NOTES[(rootIdx + s) % 12]),
+    quality: typeof entry === "object" ? entry : null,
+  };
+}
+
+// Degree labels carry their own accidental ("b7", "#4"), and the altered scale
+// names its steps 9/11/13 — fold those back onto 2/4/6.
+function romanNumeral(degreeLabel, quality) {
+  const m = /^([b#]*)(\d+)/.exec(degreeLabel || "");
+  if (!m) return "";
+  const accidental = m[1].replace(/b/g, "♭").replace(/#/g, "♯");
+  const step = (Number(m[2]) - 1) % 7;
+  const numeral = quality && !quality.upper
+    ? ROMAN_NUMERALS[step].toLowerCase()
+    : ROMAN_NUMERALS[step];
+  return accidental + numeral + (quality ? quality.mark : "");
+}
+
+// What the table harmonises. In chord mode that is the scale the loaded chord
+// was picked from, not the chord itself, so the table stays on screen and can
+// hand the board back.
+function chordTableSource() {
+  if (state.mode === "scale" && SCALES[state.scale]) {
+    return { root: state.root, name: state.scale, def: SCALES[state.scale], mode: "scale" };
+  }
+  if (state.mode === "blockchain" && state.bcView === "scale" && BC_MODES[state.bcMode]) {
+    return { root: state.root, name: state.bcMode, def: BC_MODES[state.bcMode], mode: "blockchain" };
+  }
+  if (state.mode === "chord" && state.chordScale) {
+    const { root, scale, mode } = state.chordScale;
+    const def = mode === "blockchain" ? BC_MODES[scale] : SCALES[scale];
+    if (def) return { root, name: scale, def, mode };
+  }
+  return null;
+}
+
+function diatonicChords(source) {
+  const def = source.def;
+  const rootIdx = noteIndex(source.root);
+  const intervals = def.intervals;
+  const withSevenths = intervals.length >= 7;
+  return intervals.map((iv, i) => {
+    const chordRoot = (rootIdx + iv) % 12;
+    const triad = describeChord(chordRoot, stackedShape(intervals, i, 3), TRIAD_QUALITIES);
+    const seventh = withSevenths
+      ? describeChord(chordRoot, stackedShape(intervals, i, 4), SEVENTH_QUALITIES)
+      : null;
+    return { degree: romanNumeral(def.degrees[i], triad && triad.quality), triad, seventh };
+  });
+}
+
+function isLoadedChord(cell) {
+  return state.mode === "chord" && !!cell && !!cell.chord
+    && state.root === cell.root && state.chord === cell.chord;
+}
+
+// Clicking a chord swaps the board over to it and remembers where it came
+// from; clicking the one already loaded hands the board back to the scale.
+function selectChord(source, cell) {
+  if (isLoadedChord(cell)) return returnToScale();
+  state.chordScale = { root: source.root, scale: source.name, mode: source.mode };
+  state.mode = "chord";
+  state.root = cell.root;
+  state.chord = cell.chord;
+  clearBlockFilter();
+  applyStateToControls();
+  updateRootButtons();
+  render();
+}
+
+function returnToScale() {
+  const from = state.chordScale;
+  if (!from) return;
+  state.mode = from.mode;
+  state.root = from.root;
+  if (from.mode === "blockchain") { state.bcView = "scale"; state.bcMode = from.scale; }
+  else state.scale = from.scale;
+  state.chordScale = null;
+  clearBlockFilter();
+  applyStateToControls();
+  updateRootButtons();
+  render();
+}
+
+// Only scales harmonise this way — a chord, an arpeggio or a bare interval
+// has nothing to stack, so the table steps aside in those modes.
+function renderDiatonicChords() {
+  const section = document.getElementById("diatonicField");
+  const host = document.getElementById("diatonicChords");
+  if (!section || !host) return;
+  const source = chordTableSource();
+  section.classList.toggle("hidden", !source);
+  if (!source) return;
+
+  const title = document.getElementById("diatonicTitle");
+  const hint = document.getElementById("diatonicHint");
+  if (title) title.textContent = `Chords in ${source.root} ${source.name}`;
+  if (hint) {
+    hint.textContent = state.mode === "chord"
+      ? "click the lit chord to go back to the scale"
+      : "click a chord to load it on the board";
+  }
+
+  const rows = diatonicChords(source);
+  const withSevenths = rows.some(r => r.seventh);
+  // Degrees run across rather than down, so the chords sit under the board in
+  // the same left-to-right order the roots climb the neck.
+  const lines = [
+    { label: "Degree",  kind: "degree", cells: rows.map(r => ({ name: r.degree })) },
+    { label: "Triad",   kind: "chord",  cells: rows.map(r => r.triad) },
+  ];
+  if (withSevenths) {
+    lines.push({ label: "Seventh", kind: "chord", cells: rows.map(r => r.seventh) });
+  }
+
+  const table = document.createElement("table");
+  const body = document.createElement("tbody");
+  lines.forEach(line => {
+    const tr = document.createElement("tr");
+    const head = document.createElement("th");
+    head.textContent = line.label;
+    tr.appendChild(head);
+    line.cells.forEach((cell, i) => {
+      const td = document.createElement("td");
+      const playable = line.kind === "chord" && cell && cell.chord;
+      // The tonic's degree label wears the root colour the board gives the root.
+      td.className = line.kind + (i === 0 && line.kind === "degree" ? " tonic" : "")
+        + (playable ? " playable" : "") + (isLoadedChord(cell) ? " loaded" : "");
+      td.textContent = cell ? cell.name : "—";
+      // The notes are what the table is really about; keep them a hover away
+      // rather than widening every cell.
+      if (cell && cell.notes) {
+        td.title = playable
+          ? `${cell.notes.join(" ")} — click to put ${cell.name} on the board`
+          : `${cell.notes.join(" ")} — no chord shape of this name to show`;
+      }
+      if (playable) td.addEventListener("click", () => selectChord(source, cell));
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+
+  host.innerHTML = "";
+  host.appendChild(table);
 }
 
 // --- Block filter ---
@@ -874,6 +1122,7 @@ function renderFretboard() {
 // --- Wire up ---
 function render() {
   renderInfo();
+  renderDiatonicChords();
   renderFretboard();
   updateBlockFilterUI();
   saveSettings();
@@ -908,6 +1157,8 @@ function init() {
   document.querySelectorAll(".mode-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       state.mode = btn.dataset.mode;
+      // Picking a mode by hand abandons the scale a table chord came from.
+      state.chordScale = null;
       applyStateToControls();
       render();
     });

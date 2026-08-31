@@ -572,3 +572,88 @@ main {
   font-style: normal;
   font-weight: 600;
 }
+
+/* Chords contained in the current scale — degree, triad, seventh. Degrees run
+   across in cells, echoing the checker view on the board just above. */
+.diatonic {
+  margin-top: 16px;
+  padding: 12px 16px;
+  background: var(--panel);
+  border-radius: 8px;
+}
+
+.diatonic h2 {
+  margin: 0 0 10px 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.diatonic-hint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 8px;
+}
+
+.diatonic-grid {
+  overflow-x: auto;
+}
+
+.diatonic table {
+  border-collapse: separate;
+  border-spacing: 3px;
+}
+
+.diatonic th {
+  text-align: right;
+  padding-right: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.diatonic td {
+  padding: 3px 8px;
+  background: #2a2c32;
+  border: 1px solid #12141a;
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.diatonic td.degree {
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* The tonic keeps the red the board gives the root note, but only on its
+   degree label — a red frame round the chords below read as a selection. */
+.diatonic td.degree.tonic {
+  background: var(--root-color);
+  color: #fff;
+}
+
+.diatonic td:hover {
+  background: var(--hover);
+}
+
+/* A chord the board can actually draw invites a click; the one on the board
+   now is lit in the note colour and clicking it hands the board back. */
+.diatonic td.playable {
+  cursor: pointer;
+}
+
+.diatonic td.playable:hover {
+  border-color: var(--string-line);
+}
+
+.diatonic td.chord.loaded,
+.diatonic td.chord.loaded:hover {
+  background: var(--note-color);
+  border-color: var(--note-color);
+  color: #1b1d21;
+}
