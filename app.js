@@ -471,6 +471,7 @@ function renderRootButtons() {
     btn.title = FLAT_EQUIV[n] ? `${n} / ${FLAT_EQUIV[n]}` : n;
     btn.addEventListener("click", () => {
       state.root = n;
+      state.chordScale = null;
       clearBlockFilter();
       updateRootButtons();
       render();
@@ -489,6 +490,7 @@ function shiftRoot(direction) {
   if (idx < 0) return;
   const next = (idx + direction + NOTES.length) % NOTES.length;
   state.root = NOTES[next];
+  state.chordScale = null;
   clearBlockFilter();
   updateRootButtons();
   render();
@@ -668,6 +670,26 @@ function diatonicChords(source) {
   });
 }
 
+// While a chord picked from the table is on the board, the scale it came from
+// stays behind it in grey, so the chord reads as a shape sitting inside the
+// scale rather than as a board of its own.
+function chordBackdrop() {
+  const from = state.mode === "chord" ? state.chordScale : null;
+  if (!from) return null;
+  const def = from.mode === "blockchain" ? BC_MODES[from.scale] : SCALES[from.scale];
+  if (!def) return null;
+  const rootIdx = noteIndex(from.root);
+  return { root: from.root, notes: def.intervals.map(iv => NOTES[(rootIdx + iv) % 12]) };
+}
+
+// A greyed-out note has no degree in the chord that is on the board, but it is
+// still worth naming: counted from the chord's root it reads as the tension it
+// would be over that chord. Counting it from the scale instead would put two
+// different "5"s on the same board.
+function backdropDegree(noteName) {
+  return INTERVAL_LABELS[(noteIndex(noteName) - noteIndex(state.root) + 12) % 12];
+}
+
 function isLoadedChord(cell) {
   return state.mode === "chord" && !!cell && !!cell.chord
     && state.root === cell.root && state.chord === cell.chord;
@@ -681,7 +703,6 @@ function selectChord(source, cell) {
   state.mode = "chord";
   state.root = cell.root;
   state.chord = cell.chord;
-  clearBlockFilter();
   applyStateToControls();
   updateRootButtons();
   render();
@@ -695,7 +716,6 @@ function returnToScale() {
   if (from.mode === "blockchain") { state.bcView = "scale"; state.bcMode = from.scale; }
   else state.scale = from.scale;
   state.chordScale = null;
-  clearBlockFilter();
   applyStateToControls();
   updateRootButtons();
   render();
@@ -850,6 +870,13 @@ function renderFretboard() {
   const notes = new Set(currentNotes());
   const rootName = NOTES[noteIndex(state.root)];
 
+  // Scale tones the chord leaves out, drawn behind it in grey.
+  const backdrop = chordBackdrop();
+  const ghosts = new Set(backdrop ? backdrop.notes.filter(n => !notes.has(n)) : []);
+  // Blocks are anchored to the key rather than to each chord in it, so browsing
+  // the scale's chords leaves the grid — and any blocks picked out on it — put.
+  const blockRootIdx = noteIndex(backdrop ? backdrop.root : rootName);
+
   const marginLeft = 50;
   const marginRight = 20;
   const marginTop = 30;
@@ -989,7 +1016,7 @@ function renderFretboard() {
   // down. A filter whose blocks have all scrolled off the board is ignored
   // rather than greying out the whole neck.
   const blocks = state.showBlock
-    ? computeBlocks(tuning, numStrings, pad, noteIndex(rootName), state.fretCount)
+    ? computeBlocks(tuning, numStrings, pad, blockRootIdx, state.fretCount)
     : [];
   const activeBlocks = blocks.filter(b => isBlockSelected(b.id));
   const filtering = activeBlocks.length > 0;
@@ -1024,18 +1051,19 @@ function renderFretboard() {
 
     for (let f = 0; f <= state.fretCount; f++) {
       const noteAtFret = NOTES[(openIdx + f) % 12];
-      if (!notes.has(noteAtFret)) continue;
+      const ghost = !notes.has(noteAtFret);
+      if (ghost && !ghosts.has(noteAtFret)) continue;
 
       // Nut notes drawn just before fret 1; fretted notes centered between frets
       const x = f === 0
         ? marginLeft - 22
         : marginLeft + (f - 0.5) * fretWidth;
 
-      const isRoot = noteAtFret === rootName;
+      const isRoot = !ghost && noteAtFret === rootName;
       const isChain = !isRoot && isChainNote(noteAtFret);
       // Open notes sit off the board proper, so they belong to no block and
       // fade with everything else while a filter is on.
-      const dim = filtering && !inActiveBlock(s, f);
+      const dim = ghost || (filtering && !inActiveBlock(s, f));
 
       // In block-chain scale mode the chain degree gets its own color and
       // overrides the palette; in intervals mode the palette still applies.
@@ -1067,9 +1095,9 @@ function renderFretboard() {
       text.setAttribute("x", x);
       text.setAttribute("y", y);
       text.setAttribute("class", "note-text" + (dim ? " dim" : ""));
-      text.textContent = state.showIntervals
-        ? degreeFor(noteAtFret)
-        : noteAtFret;
+      text.textContent = !state.showIntervals ? noteAtFret
+        : ghost ? backdropDegree(noteAtFret)
+        : degreeFor(noteAtFret);
       svg.appendChild(text);
     }
   }
