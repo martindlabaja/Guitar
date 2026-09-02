@@ -264,6 +264,7 @@ const state = {
   chordScale: null,
   extraStrings: 0,
   viewStyle: "dots", // "dots" | "checker"
+  tunerA4: 440,      // concert pitch the tuner measures and sounds against
   colorMode: "root", // "root" | "palette"
   fretCount: DEFAULT_FRETS,
 };
@@ -304,6 +305,7 @@ function loadSettings() {
       if (!BC_INTERVALS[state.bcInterval]) state.bcInterval = "Perfect 5th (5)";
       if (!TUNINGS[state.tuning]) state.tuning = "All Fourths Low (D# G# C# F# B E)";
       if (![0, 2, 4, 6].includes(state.extraStrings)) state.extraStrings = 0;
+      state.tunerA4 = tunerClampA4(state.tunerA4);
       state.selectedBlocks = Array.isArray(state.selectedBlocks)
         ? state.selectedBlocks.filter(id => typeof id === "string")
         : [];
@@ -1004,6 +1006,7 @@ function renderFretboard() {
     label.setAttribute("x", marginLeft - 10);
     label.setAttribute("y", y);
     label.setAttribute("class", "string-label");
+    label.setAttribute("data-string", s);
     label.textContent = openNote;
     svg.appendChild(label);
   }
@@ -1102,6 +1105,19 @@ function renderFretboard() {
     }
   }
 
+  // A nut ring per string, drawn hidden. The tuner switches the matching one
+  // on from its own loop, so a reading costs two class changes rather than a
+  // rebuild of the whole board.
+  for (let s = 0; s < numStrings; s++) {
+    const ring = document.createElementNS(svgNS, "circle");
+    ring.setAttribute("cx", marginLeft - 22);
+    ring.setAttribute("cy", marginTop + s * stringSpacing);
+    ring.setAttribute("r", 14);
+    ring.setAttribute("class", "tuner-ring");
+    ring.setAttribute("data-string", s);
+    svg.appendChild(ring);
+  }
+
   // Block outlines — clicking one toggles it into the block filter, which
   // dims every note outside the selected blocks. Drawn last so the outlines
   // sit above the notes and take the clicks.
@@ -1153,6 +1169,8 @@ function render() {
   renderDiatonicChords();
   renderFretboard();
   updateBlockFilterUI();
+  renderTunerStrings();
+  tunerPaint();
   saveSettings();
 }
 
@@ -1453,6 +1471,15 @@ class LooperRec extends AudioWorkletProcessor {
 registerProcessor("looper-rec", LooperRec);
 `;
 
+// The monitor is silenced for as long as the tuner is listening: playing the
+// input back through the speakers walks it straight into the mic the tuner is
+// reading.
+function loopApplyMonitor() {
+  if (!looper.monitorGain) return;
+  const on = document.getElementById("loopMonitor").checked && !tuner.running;
+  looper.monitorGain.gain.value = on ? 1 : 0;
+}
+
 async function loopEnsureCtx() {
   if (!looper.audioCtx) {
     if (!metronome.audioCtx) {
@@ -1478,8 +1505,9 @@ async function loopEnsureMic() {
   const ctx = looper.audioCtx;
   looper.source = ctx.createMediaStreamSource(looper.stream);
   looper.monitorGain = ctx.createGain();
-  looper.monitorGain.gain.value = document.getElementById("loopMonitor").checked ? 1 : 0;
+  looper.monitorGain.gain.value = 0;
   looper.source.connect(looper.monitorGain).connect(ctx.destination);
+  loopApplyMonitor();
 
   looper.workletNode = new AudioWorkletNode(ctx, "looper-rec");
   looper.workletNode.port.onmessage = e => {
@@ -1644,10 +1672,394 @@ function updateLoopUI() {
 function loopInit() {
   document.getElementById("loopRec").addEventListener("click", loopToggleRec);
   document.getElementById("loopClear").addEventListener("click", loopClearAll);
-  document.getElementById("loopMonitor").addEventListener("change", e => {
-    if (looper.monitorGain) looper.monitorGain.gain.value = e.target.checked ? 1 : 0;
-  });
+  document.getElementById("loopMonitor").addEventListener("change", loopApplyMonitor);
   updateLoopUI();
+}
+
+// --- Tuner ---
+//
+// The mic already belongs to the looper, so the tuner taps its stream and
+// context rather than opening a second one. Pitch comes from a normalised
+// autocorrelation: a coarse pass over a half-rate copy of the window finds the
+// period cheaply, then a full-rate pass around that lag, with a parabolic fit
+// on the peak, sharpens it to well under a cent.
+
+const TUNER_FFT = 4096;        // ~85 ms at 48 kHz — four periods of a low E
+const TUNER_MIN_HZ = 60;       // under the lowest string of any listed tuning
+const TUNER_MAX_HZ = 1400;     // over the top fret of the highest string
+const TUNER_RMS_GATE = 0.008;  // quieter than this counts as silence
+const TUNER_CLARITY = 0.9;     // correlation a reading has to reach to be used
+const TUNER_HOLD_MS = 900;     // how long a reading stays up after the note dies
+const TUNER_IN_CENTS = 5;      // inside this, the note reads as in tune
+const TUNER_SNAP_CENTS = 80;   // pull to an open string within this much of it
+const TUNER_INTERVAL_MS = 40;  // detections per second, independent of frame rate
+
+const tuner = {
+  running: false,
+  analyser: null,
+  sink: null,      // silent tap that keeps the analyser in the render graph
+  buf: null,       // full-rate window
+  half: null,      // half-rate copy the coarse pass runs on
+  rafId: null,
+  lastRun: 0,      // performance.now() of the last detection
+  freq: 0,         // smoothed pitch, Hz; 0 = nothing on the wire
+  lastAt: 0,       // performance.now() of the last accepted reading
+  ref: null,       // { osc, gain, midi } while a reference tone sounds
+};
+
+// A cleared field or a stored value from another version is concert pitch;
+// anything readable is held to the range of the field itself.
+function tunerClampA4(value) {
+  const v = Number(value);
+  return Number.isFinite(v) && v > 0 ? Math.min(466, Math.max(415, Math.round(v))) : 440;
+}
+
+function midiToFreq(midi) {
+  return state.tunerA4 * Math.pow(2, (midi - 69) / 12);
+}
+
+function centsBetween(freq, ref) {
+  return 1200 * Math.log2(freq / ref);
+}
+
+// Correlation of a window with itself one lag along, divided by the energy of
+// both halves so the result is a coefficient rather than a raw sum: peaks stay
+// comparable across lags, which is what makes the clarity threshold mean
+// something.
+function tunerCorr(buf, lag) {
+  const n = buf.length - lag;
+  let sum = 0, e1 = 0, e2 = 0;
+  for (let i = 0; i < n; i++) {
+    const a = buf[i], b = buf[i + lag];
+    sum += a * b; e1 += a * a; e2 += b * b;
+  }
+  const norm = Math.sqrt(e1 * e2);
+  return norm > 0 ? sum / norm : 0;
+}
+
+// Hz, or -1 when the window holds nothing worth reading: too quiet, or no peak
+// that stands clear of the noise.
+function detectPitch(buf, half, sampleRate) {
+  let energy = 0;
+  for (let i = 0; i < buf.length; i++) energy += buf[i] * buf[i];
+  if (Math.sqrt(energy / buf.length) < TUNER_RMS_GATE) return -1;
+
+  // Coarse pass at half rate: a quarter of the work of the full-rate scan, and
+  // the peak it lands on is never more than a sample or two out.
+  const halfRate = sampleRate / 2;
+  const minLag = Math.max(2, Math.floor(halfRate / TUNER_MAX_HZ));
+  const maxLag = Math.min(Math.floor(halfRate / TUNER_MIN_HZ), half.length - 2);
+  if (maxLag <= minLag + 1) return -1;
+
+  const corr = new Float32Array(maxLag + 2);
+  let best = 0;
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    corr[lag] = tunerCorr(half, lag);
+    if (corr[lag] > best) best = corr[lag];
+  }
+  if (best < TUNER_CLARITY) return -1;
+
+  // A string correlates with itself just as well at two or three times its
+  // period, so take the shortest lag that comes close to the best one — that is
+  // the fundamental rather than one of the octaves below it.
+  let coarse = -1;
+  for (let lag = minLag + 1; lag < maxLag; lag++) {
+    if (corr[lag] >= best * 0.93 && corr[lag] >= corr[lag - 1] && corr[lag] >= corr[lag + 1]) {
+      coarse = lag;
+      break;
+    }
+  }
+  if (coarse < 0) return -1;
+
+  // Refine at full rate around the doubled lag.
+  const lo = Math.max(2, coarse * 2 - 3);
+  const hi = Math.min(buf.length - 2, coarse * 2 + 3);
+  if (hi <= lo) return -1;
+  const fine = new Float32Array(hi - lo + 1);
+  let peak = lo, peakCorr = -2;
+  for (let lag = lo; lag <= hi; lag++) {
+    const c = tunerCorr(buf, lag);
+    fine[lag - lo] = c;
+    if (c > peakCorr) { peakCorr = c; peak = lag; }
+  }
+
+  // Parabolic fit through the peak and its two neighbours, so the period is not
+  // pinned to whole samples — at 82 Hz one sample is already three cents.
+  let lag = peak;
+  const i = peak - lo;
+  if (i > 0 && i < fine.length - 1) {
+    const a = fine[i - 1], b = fine[i], c = fine[i + 1];
+    const denom = a - 2 * b + c;
+    if (denom !== 0) {
+      const shift = (a - c) / (2 * denom);
+      if (Math.abs(shift) <= 1) lag = peak + shift;
+    }
+  }
+  return lag > 0 ? sampleRate / lag : -1;
+}
+
+// Pitches of the strings in the current tuning. TUNINGS carries note names
+// only, so octaves are worked out here: the lowest string takes the octave that
+// puts it in a guitar's bass register, and every string above it is the first
+// instance of its note above the one below. That reproduces the real pitches of
+// every tuning in the list, the drop and open ones included.
+function stringPitches() {
+  const names = TUNINGS[state.tuning];
+  let midi = 36 + noteIndex(names[0]);   // 36 = C2; every listed low string sits in C2..B2
+  const out = [{ name: names[0], midi }];
+  for (let i = 1; i < names.length; i++) {
+    const step = (((noteIndex(names[i]) - midi) % 12) + 12) % 12;
+    midi += step === 0 ? 12 : step;
+    out.push({ name: names[i], midi });
+  }
+  // The board draws the highest string at the top, and pad strings sit outside
+  // the tuning at both ends, so a string's visual row counts down from there.
+  const pad = Math.max(0, Number(state.extraStrings) || 0);
+  return out.map((st, i) => ({
+    name: st.name,
+    midi: st.midi,
+    visS: names.length - 1 + pad - i,
+    label: st.name + (Math.floor(st.midi / 12) - 1),
+  }));
+}
+
+// What to say about a reading: the chromatic note it is nearest, or — when it
+// is close enough to one — the open string it belongs to. The string wins
+// inside TUNER_SNAP_CENTS so a badly flat string still reads as that string
+// going flat rather than as the semitone below it, while a fretted note, which
+// no string is near, falls back to plain chromatic naming.
+function tunerReading(freq) {
+  let target = null, bestOff = Infinity;
+  for (const st of stringPitches()) {
+    const off = Math.abs(centsBetween(freq, midiToFreq(st.midi)));
+    if (off < bestOff) { bestOff = off; target = st; }
+  }
+  if (target && bestOff <= TUNER_SNAP_CENTS) {
+    return { label: target.label, cents: centsBetween(freq, midiToFreq(target.midi)), visS: target.visS };
+  }
+  const midi = Math.round(69 + 12 * Math.log2(freq / state.tunerA4));
+  return {
+    label: NOTES[(((midi % 12) + 12) % 12)] + (Math.floor(midi / 12) - 1),
+    cents: centsBetween(freq, midiToFreq(midi)),
+    visS: null,
+  };
+}
+
+async function tunerStart() {
+  try {
+    await loopEnsureCtx();
+    await loopEnsureMic();
+  } catch { return; }
+  const ctx = looper.audioCtx;
+  if (!tuner.analyser) {
+    tuner.analyser = ctx.createAnalyser();
+    tuner.analyser.fftSize = TUNER_FFT;
+    tuner.buf = new Float32Array(TUNER_FFT);
+    tuner.half = new Float32Array(TUNER_FFT / 2);
+    // An analyser passes its input straight through, so the sink that keeps it
+    // in a path the graph actually pulls on is a gain of nothing.
+    tuner.sink = ctx.createGain();
+    tuner.sink.gain.value = 0;
+    tuner.analyser.connect(tuner.sink).connect(ctx.destination);
+  }
+  looper.source.connect(tuner.analyser);
+  tuner.running = true;
+  tuner.freq = 0;
+  tuner.lastAt = 0;
+  tuner.lastRun = 0;
+  // Hearing the input through the speakers while the tuner listens puts the
+  // guitar straight back into the mic, so the looper's monitor is held down
+  // for as long as the tuner is on.
+  loopApplyMonitor();
+  updateTunerUI();
+  tunerLoop();
+}
+
+function tunerStop() {
+  tuner.running = false;
+  if (tuner.rafId) cancelAnimationFrame(tuner.rafId);
+  tuner.rafId = null;
+  if (tuner.analyser && looper.source) {
+    try { looper.source.disconnect(tuner.analyser); } catch (e) { /* already detached */ }
+  }
+  tunerRefStop();
+  tuner.freq = 0;
+  tuner.lastAt = 0;
+  loopApplyMonitor();
+  updateTunerUI();
+  tunerPaint();
+}
+
+function tunerLoop() {
+  if (!tuner.running) return;
+  tuner.rafId = requestAnimationFrame(tunerLoop);
+
+  // While a reference tone sounds it is the loudest thing in the room and the
+  // mic hears it, so detection pauses rather than reporting the app back to
+  // itself.
+  if (tuner.ref) return;
+
+  const now = performance.now();
+  if (now - tuner.lastRun < TUNER_INTERVAL_MS) return;
+  tuner.lastRun = now;
+
+  tuner.analyser.getFloatTimeDomainData(tuner.buf);
+  // Pairs averaged rather than dropped, so the half-rate copy the coarse pass
+  // reads is not aliased by everything above its Nyquist.
+  for (let i = 0; i < tuner.half.length; i++) {
+    tuner.half[i] = (tuner.buf[2 * i] + tuner.buf[2 * i + 1]) / 2;
+  }
+
+  const freq = detectPitch(tuner.buf, tuner.half, looper.audioCtx.sampleRate);
+  if (freq > 0) {
+    // A new note is taken whole; one already being held is eased towards, so
+    // the needle settles instead of riding the wobble of a freshly struck
+    // string.
+    const jump = tuner.freq > 0 && Math.abs(centsBetween(freq, tuner.freq)) > 120;
+    tuner.freq = (tuner.freq > 0 && !jump) ? tuner.freq * 0.7 + freq * 0.3 : freq;
+    tuner.lastAt = now;
+  } else if (tuner.lastAt && now - tuner.lastAt > TUNER_HOLD_MS) {
+    tuner.freq = 0;
+    tuner.lastAt = 0;
+  }
+
+  updateTunerUI();
+  tunerPaint();
+}
+
+// A plain sine held until it is switched off again, so a string can be tuned
+// against it by ear.
+function tunerRefStart(midi) {
+  tunerRefStop();
+  if (!metronome.audioCtx) {
+    metronome.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  const ctx = looper.audioCtx || metronome.audioCtx;
+  if (ctx.state === "suspended") ctx.resume();
+
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.value = midiToFreq(midi);
+  gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.03);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start();
+
+  tuner.ref = { osc, gain, midi };
+  renderTunerStrings();
+  updateTunerUI();
+}
+
+function tunerRefStop() {
+  if (!tuner.ref) return;
+  const { osc, gain } = tuner.ref;
+  const t = gain.context.currentTime;
+  gain.gain.cancelScheduledValues(t);
+  gain.gain.setValueAtTime(gain.gain.value, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+  osc.stop(t + 0.08);
+  tuner.ref = null;
+  // The mic keeps hearing the tone as it fades, so the held reading goes with
+  // it rather than being left on screen as if it were the string.
+  tuner.freq = 0;
+  tuner.lastAt = 0;
+  renderTunerStrings();
+  updateTunerUI();
+}
+
+// One button per string of the current tuning, low to high, each holding its
+// own reference pitch. Rebuilt with the rest of the UI, so a change of tuning,
+// string count or A4 is picked up for free.
+function renderTunerStrings() {
+  const box = document.getElementById("tunerStrings");
+  if (!box) return;
+  box.innerHTML = "";
+  stringPitches().forEach(st => {
+    const btn = document.createElement("button");
+    btn.className = "tuner-string" + (tuner.ref && tuner.ref.midi === st.midi ? " sounding" : "");
+    btn.textContent = st.label;
+    btn.title = `${midiToFreq(st.midi).toFixed(2)} Hz — click to sound this string`;
+    btn.addEventListener("click", () => {
+      if (tuner.ref && tuner.ref.midi === st.midi) tunerRefStop(); else tunerRefStart(st.midi);
+    });
+    box.appendChild(btn);
+  });
+}
+
+function updateTunerUI() {
+  const btn = document.getElementById("tunerToggle");
+  if (!btn) return;
+  const noteEl = document.getElementById("tunerNote");
+  const centsEl = document.getElementById("tunerCents");
+  const needle = document.getElementById("tunerNeedle");
+  const status = document.getElementById("tunerStatus");
+
+  btn.textContent = tuner.running ? "Stop" : "Start";
+  btn.classList.toggle("listening", tuner.running);
+
+  const r = tuner.running && tuner.freq > 0 ? tunerReading(tuner.freq) : null;
+  const inTune = r !== null && Math.abs(r.cents) <= TUNER_IN_CENTS;
+
+  noteEl.textContent = r ? r.label : "—";
+  noteEl.classList.toggle("in", inTune);
+  noteEl.classList.toggle("off", r !== null && !inTune);
+
+  centsEl.textContent = r ? `${r.cents >= 0 ? "+" : "−"}${Math.abs(r.cents).toFixed(0)}¢` : "";
+
+  // The meter spans a hundred cents end to end, so cents map onto it one for
+  // one; anything wider pins the needle to the end it is heading for.
+  const pos = r ? Math.max(-50, Math.min(50, r.cents)) : 0;
+  needle.style.left = `${(50 + pos).toFixed(2)}%`;
+  needle.classList.toggle("live", r !== null);
+  needle.classList.toggle("in", inTune);
+
+  status.textContent = !tuner.running ? "Off"
+    : tuner.ref ? "Reference tone"
+    : r ? `${tuner.freq.toFixed(1)} Hz`
+    : "Listening…";
+}
+
+// The board is redrawn on state changes only, so rather than rebuild it on
+// every reading the tuner reaches into the SVG already there and moves a couple
+// of classes around.
+function tunerPaint() {
+  const board = document.getElementById("fretboard");
+  if (!board) return;
+  const r = tuner.running && tuner.freq > 0 ? tunerReading(tuner.freq) : null;
+  const inTune = r !== null && Math.abs(r.cents) <= TUNER_IN_CENTS;
+  const lit = r && r.visS !== null ? String(r.visS) : null;
+
+  board.querySelectorAll(".tuner-ring").forEach(ring => {
+    const on = lit !== null && ring.getAttribute("data-string") === lit;
+    ring.classList.toggle("live", on);
+    ring.classList.toggle("in", on && inTune);
+  });
+  board.querySelectorAll(".string-label").forEach(label => {
+    const on = lit !== null && label.getAttribute("data-string") === lit;
+    label.classList.toggle("tuning", on);
+    label.classList.toggle("in", on && inTune);
+  });
+}
+
+function tunerInit() {
+  document.getElementById("tunerToggle").addEventListener("click", () => {
+    if (tuner.running) tunerStop(); else tunerStart();
+  });
+
+  const a4 = document.getElementById("tunerA4");
+  a4.value = state.tunerA4;
+  a4.addEventListener("change", () => {
+    state.tunerA4 = tunerClampA4(a4.value);
+    a4.value = state.tunerA4;
+    if (tuner.ref) tuner.ref.osc.frequency.value = midiToFreq(tuner.ref.midi);
+    renderTunerStrings();
+    updateTunerUI();
+    saveSettings();
+  });
+
+  renderTunerStrings();
+  updateTunerUI();
 }
 
 // Bootstrap: metronome const must exist before init() runs loadSettings,
@@ -1655,4 +2067,5 @@ function loopInit() {
 metInit();
 loopInit();
 init();
+tunerInit();
 applyMetronomeToControls();

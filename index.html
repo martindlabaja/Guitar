@@ -135,6 +135,38 @@
     <div id="diatonicChords" class="diatonic-grid"></div>
   </section>
 
+  <section class="tuner">
+    <h2>Tuner</h2>
+    <div class="tuner-row">
+      <button id="tunerToggle" class="tuner-toggle">Start</button>
+      <div class="tuner-readout">
+        <span id="tunerNote" class="tuner-note">—</span>
+        <span id="tunerCents" class="tuner-cents"></span>
+      </div>
+      <label>
+        A4
+        <input type="number" id="tunerA4" class="tuner-a4" min="415" max="466" step="1" value="440" />
+      </label>
+      <span id="tunerStatus" class="tuner-status">Off</span>
+    </div>
+
+    <div class="tuner-meter">
+      <div class="tuner-ticks">
+        <span style="left: 0%"></span>
+        <span style="left: 25%"></span>
+        <span class="centre" style="left: 50%"></span>
+        <span style="left: 75%"></span>
+        <span style="left: 100%"></span>
+      </div>
+      <div id="tunerNeedle" class="tuner-needle"></div>
+    </div>
+
+    <div class="tuner-row">
+      <span class="tuner-ref-label">Reference</span>
+      <div id="tunerStrings" class="tuner-strings"></div>
+    </div>
+  </section>
+
   <section class="metronome">
     <h2>Metronome</h2>
     <div class="met-row">

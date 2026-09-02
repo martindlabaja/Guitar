@@ -14,6 +14,8 @@
   --hover: #2f3238;
   --scroll-thumb: #3f434b;
   --scroll-thumb-hover: #5a5f69;
+  --tune-in: #6bcb77;
+  --tune-off: #ffd93d;
   --mono: "SF Mono", Menlo, monospace;
   --control-h: 26px;
   --chain-color: #ffd93d;
@@ -695,4 +697,226 @@ main {
   background: var(--note-color);
   border-color: var(--note-color);
   color: #1b1d21;
+}
+
+/* --- Tuner --- */
+
+.tuner {
+  margin-top: 14px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border-radius: 6px;
+}
+
+.tuner h2 {
+  margin: 0 0 8px 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.tuner-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.tuner-row label {
+  display: flex;
+  flex-direction: column;
+  font-size: 11px;
+  color: var(--muted);
+  gap: 2px;
+}
+
+.tuner-toggle {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  padding: 0 16px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  min-width: 74px;
+  height: var(--control-h);
+}
+
+.tuner-toggle.listening {
+  background: var(--root-color);
+}
+
+.tuner-toggle:hover {
+  filter: brightness(1.1);
+}
+
+.tuner-a4 {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-family: var(--mono);
+  height: var(--control-h);
+  width: 62px;
+}
+
+/* The readout is fixed-width so the needle below it does not jog sideways as
+   the note name changes width. */
+.tuner-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 116px;
+}
+
+.tuner-note {
+  font-family: var(--mono);
+  font-size: 22px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.tuner-note.in {
+  color: var(--tune-in);
+}
+
+.tuner-note.off {
+  color: var(--fg);
+}
+
+.tuner-cents {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 46px;
+}
+
+.tuner-status {
+  color: var(--muted);
+  font-size: 11px;
+  font-family: var(--mono);
+}
+
+/* The meter spans ±50 cents; the needle is placed by percentage, so the scale
+   is linear in cents across the whole bar. */
+.tuner-meter {
+  position: relative;
+  height: 26px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.tuner-ticks span {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--border);
+}
+
+.tuner-ticks span:first-child {
+  margin-left: 0;
+}
+
+.tuner-ticks span:last-child {
+  margin-left: -1px;
+}
+
+.tuner-ticks span.centre {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--string-line);
+}
+
+.tuner-needle {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 50%;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--tune-off);
+  opacity: 0;
+  transition: left 60ms linear, opacity 120ms ease-out;
+}
+
+.tuner-needle.live {
+  opacity: 1;
+}
+
+.tuner-needle.in {
+  background: var(--tune-in);
+}
+
+.tuner-strings {
+  display: inline-flex;
+  gap: 1px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px;
+  height: var(--control-h);
+}
+
+.tuner-string {
+  background: transparent;
+  color: var(--fg);
+  border: none;
+  border-radius: 3px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-family: var(--mono);
+  cursor: pointer;
+  min-width: 30px;
+}
+
+.tuner-string:hover {
+  background: var(--hover);
+}
+
+.tuner-string.sounding {
+  background: var(--accent);
+  color: #fff;
+}
+
+.tuner-ref-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Board feedback: the string being tuned gets a ring at the nut and its label
+   picks up the same colour, so the reading lands where the eyes already are. */
+.tuner-ring {
+  fill: none;
+  stroke: var(--tune-off);
+  stroke-width: 2.5;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+
+.tuner-ring.live {
+  opacity: 1;
+}
+
+.tuner-ring.in {
+  stroke: var(--tune-in);
+}
+
+.string-label.tuning {
+  fill: var(--tune-off);
+}
+
+.string-label.tuning.in {
+  fill: var(--tune-in);
 }
