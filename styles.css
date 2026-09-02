@@ -16,6 +16,7 @@
   --scroll-thumb-hover: #5a5f69;
   --tune-in: #6bcb77;
   --tune-off: #ffd93d;
+  --live: #ffffff;
   --mono: "SF Mono", Menlo, monospace;
   --control-h: 26px;
   --chain-color: #ffd93d;
@@ -919,4 +920,67 @@ main {
 
 .string-label.tuning.in {
   fill: var(--tune-in);
+}
+
+/* --- Live note overlay ---------------------------------------------------
+   The pitch coming off the strings is ringed wherever it sits on the board and
+   its other octaves are held at full strength, while the rest of the overlay
+   recedes. The scale or chord underneath is dimmed rather than replaced, so it
+   stays readable behind the note being played. */
+
+.note-dot,
+.note-cell,
+.note-text {
+  transition: opacity 90ms linear, stroke-width 90ms linear;
+}
+
+.board-live .note-dot:not(.live-note):not(.live-oct):not(.live-slot),
+.board-live .note-cell:not(.live-note):not(.live-oct):not(.live-slot) {
+  opacity: 0.16;
+}
+
+.board-live .note-text:not(.live-note):not(.live-oct):not(.live-slot) {
+  opacity: 0.22;
+}
+
+/* Positions the current overlay does not draw at all. They are laid down
+   invisible while the live overlay is on and surface only for the note being
+   played, so a note from outside the scale still shows up where it really is —
+   hollow, to keep it apart from the notes that belong to the overlay. */
+.live-slot {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.note-dot.live-slot,
+.note-cell.live-slot {
+  fill: var(--board);
+  stroke: var(--live);
+}
+
+.note-text.live-slot {
+  fill: var(--live);
+}
+
+.live-slot.live-oct {
+  opacity: 0.5;
+}
+
+.note-dot.live-oct {
+  stroke-width: 2.5;
+}
+
+/* Last, so the ring on the note actually played wins every tie above. */
+.live-slot.live-note {
+  opacity: 1;
+}
+
+.note-dot.live-note {
+  stroke: var(--live);
+  stroke-width: 3.5;
+}
+
+.note-cell.live-note {
+  stroke: var(--live);
+  stroke-width: 3;
 }

@@ -265,6 +265,7 @@ const state = {
   extraStrings: 0,
   viewStyle: "dots", // "dots" | "checker"
   tunerA4: 440,      // concert pitch the tuner measures and sounds against
+  tunerLive: false,  // light the note being played on the board, over the overlay
   colorMode: "root", // "root" | "palette"
   fretCount: DEFAULT_FRETS,
 };
@@ -306,6 +307,7 @@ function loadSettings() {
       if (!TUNINGS[state.tuning]) state.tuning = "All Fourths Low (D# G# C# F# B E)";
       if (![0, 2, 4, 6].includes(state.extraStrings)) state.extraStrings = 0;
       state.tunerA4 = tunerClampA4(state.tunerA4);
+      state.tunerLive = !!state.tunerLive;
       state.selectedBlocks = Array.isArray(state.selectedBlocks)
         ? state.selectedBlocks.filter(id => typeof id === "string")
         : [];
@@ -441,6 +443,7 @@ function applyStateToControls() {
   document.getElementById("showIntervals").checked = state.showIntervals;
   document.getElementById("showZones").checked = state.showZones;
   document.getElementById("showBlock").checked = state.showBlock;
+  document.getElementById("tunerLive").checked = state.tunerLive;
   const extraSel = document.getElementById("extraStrings");
   if (extraSel) extraSel.value = String(state.extraStrings || 0);
   // The chord table can change the selection behind the dropdowns' back.
@@ -859,6 +862,34 @@ function updateBlockFilterUI() {
 }
 
 // --- Render fretboard SVG ---
+// Board elements filed under the pitch they sound, rebuilt with the board.
+// The live overlay moves a class onto the ones matching the note coming off the
+// strings, so a reading costs a handful of writes rather than a redraw of the
+// neck. `lit` remembers what it touched last, so clearing is just as cheap.
+const boardIndex = { byMidi: new Map(), byPc: new Map(), lit: [] };
+
+function indexPosition(midi, shape, text) {
+  const pc = ((midi % 12) + 12) % 12;
+  if (!boardIndex.byMidi.has(midi)) boardIndex.byMidi.set(midi, []);
+  if (!boardIndex.byPc.has(pc)) boardIndex.byPc.set(pc, []);
+  boardIndex.byMidi.get(midi).push(shape, text);
+  boardIndex.byPc.get(pc).push(shape, text);
+}
+
+// The pitch of every string the board draws, low to high. TUNINGS carries note
+// names only, so the octaves come from stringPitches(); the pad strings
+// continue the pattern in 4ths, five semitones outside the tuning at each end,
+// which is exactly how renderFretboard names them.
+function boardMidis() {
+  const out = stringPitches().map(st => st.midi);
+  const pad = Math.max(0, Number(state.extraStrings) || 0);
+  for (let i = 0; i < pad; i++) {
+    out.unshift(out[0] - 5);
+    out.push(out[out.length - 1] + 5);
+  }
+  return out;
+}
+
 function renderFretboard() {
   const baseTuning = TUNINGS[state.tuning]; // index 0 = low E (6th string)
   const pad = Math.max(0, Number(state.extraStrings) || 0);
@@ -1047,61 +1078,77 @@ function renderFretboard() {
     drawInlays();
   }
 
+  // Absolute pitches, so the live overlay can tell the note actually played
+  // from the same note an octave away.
+  const rowMidis = boardMidis();
+  boardIndex.byMidi = new Map();
+  boardIndex.byPc = new Map();
+  boardIndex.lit = [];
+
   for (let s = 0; s < numStrings; s++) {
     const openNote = tuning[numStrings - 1 - s];
     const openIdx = noteIndex(openNote);
+    const rowMidi = rowMidis[numStrings - 1 - s];
     const y = marginTop + s * stringSpacing;
 
     for (let f = 0; f <= state.fretCount; f++) {
       const noteAtFret = NOTES[(openIdx + f) % 12];
       const ghost = !notes.has(noteAtFret);
-      if (ghost && !ghosts.has(noteAtFret)) continue;
+      // A position the overlay leaves out is still laid down while the live
+      // overlay is on, drawn invisible, so that a note from outside the scale
+      // has somewhere to light up when it is played.
+      const slot = ghost && !ghosts.has(noteAtFret);
+      if (slot && !state.tunerLive) continue;
 
       // Nut notes drawn just before fret 1; fretted notes centered between frets
       const x = f === 0
         ? marginLeft - 22
         : marginLeft + (f - 0.5) * fretWidth;
 
-      const isRoot = !ghost && noteAtFret === rootName;
-      const isChain = !isRoot && isChainNote(noteAtFret);
+      const isRoot = !slot && !ghost && noteAtFret === rootName;
+      const isChain = !slot && !isRoot && isChainNote(noteAtFret);
       // Open notes sit off the board proper, so they belong to no block and
       // fade with everything else while a filter is on.
-      const dim = ghost || (filtering && !inActiveBlock(s, f));
+      const dim = !slot && (ghost || (filtering && !inActiveBlock(s, f)));
 
       // In block-chain scale mode the chain degree gets its own color and
       // overrides the palette; in intervals mode the palette still applies.
       // A dimmed note takes its grey from the stylesheet, not the palette.
-      const paletteColor = isChain || dim ? null : noteColor(noteAtFret);
-      const roleClass = (isRoot ? " root" : isChain ? " chain" : "") + (dim ? " dim" : "");
+      const paletteColor = slot || isChain || dim ? null : noteColor(noteAtFret);
+      const roleClass = slot ? " live-slot"
+        : (isRoot ? " root" : isChain ? " chain" : "") + (dim ? " dim" : "");
 
+      let shape;
       if (state.viewStyle === "checker" && f > 0) {
-        const rect = document.createElementNS(svgNS, "rect");
-        rect.setAttribute("x", marginLeft + (f - 1) * fretWidth + 2);
-        rect.setAttribute("y", y - cellHeight / 2);
-        rect.setAttribute("width", fretWidth - 4);
-        rect.setAttribute("height", cellHeight);
-        rect.setAttribute("rx", 2);
-        rect.setAttribute("class", "note-cell" + roleClass);
-        if (paletteColor) rect.setAttribute("style", `fill: ${paletteColor}`);
-        svg.appendChild(rect);
+        shape = document.createElementNS(svgNS, "rect");
+        shape.setAttribute("x", marginLeft + (f - 1) * fretWidth + 2);
+        shape.setAttribute("y", y - cellHeight / 2);
+        shape.setAttribute("width", fretWidth - 4);
+        shape.setAttribute("height", cellHeight);
+        shape.setAttribute("rx", 2);
+        shape.setAttribute("class", "note-cell" + roleClass);
       } else {
-        const dot = document.createElementNS(svgNS, "circle");
-        dot.setAttribute("cx", x);
-        dot.setAttribute("cy", y);
-        dot.setAttribute("r", 11);
-        dot.setAttribute("class", "note-dot" + roleClass);
-        if (paletteColor) dot.setAttribute("style", `fill: ${paletteColor}`);
-        svg.appendChild(dot);
+        shape = document.createElementNS(svgNS, "circle");
+        shape.setAttribute("cx", x);
+        shape.setAttribute("cy", y);
+        shape.setAttribute("r", 11);
+        shape.setAttribute("class", "note-dot" + roleClass);
       }
+      if (paletteColor) shape.setAttribute("style", `fill: ${paletteColor}`);
+      svg.appendChild(shape);
 
       const text = document.createElementNS(svgNS, "text");
       text.setAttribute("x", x);
       text.setAttribute("y", y);
-      text.setAttribute("class", "note-text" + (dim ? " dim" : ""));
-      text.textContent = !state.showIntervals ? noteAtFret
+      text.setAttribute("class", "note-text" + (slot ? " live-slot" : dim ? " dim" : ""));
+      // A slot belongs to no overlay, so it carries its own name rather than a
+      // degree it does not have.
+      text.textContent = slot || !state.showIntervals ? noteAtFret
         : ghost ? backdropDegree(noteAtFret)
         : degreeFor(noteAtFret);
       svg.appendChild(text);
+
+      if (state.tunerLive) indexPosition(rowMidi + f, shape, text);
     }
   }
 
@@ -1835,13 +1882,19 @@ function tunerReading(freq) {
     if (off < bestOff) { bestOff = off; target = st; }
   }
   if (target && bestOff <= TUNER_SNAP_CENTS) {
-    return { label: target.label, cents: centsBetween(freq, midiToFreq(target.midi)), visS: target.visS };
+    return {
+      label: target.label,
+      cents: centsBetween(freq, midiToFreq(target.midi)),
+      visS: target.visS,
+      midi: target.midi,
+    };
   }
   const midi = Math.round(69 + 12 * Math.log2(freq / state.tunerA4));
   return {
     label: NOTES[(((midi % 12) + 12) % 12)] + (Math.floor(midi / 12) - 1),
     cents: centsBetween(freq, midiToFreq(midi)),
     visS: null,
+    midi,
   };
 }
 
@@ -2040,6 +2093,46 @@ function tunerPaint() {
     label.classList.toggle("tuning", on);
     label.classList.toggle("in", on && inTune);
   });
+
+  paintLiveNote(board, r);
+}
+
+// The note being played is ringed wherever it sits, its other octaves are held
+// at full strength, and the board is put into a state that fades the rest. The
+// scale or chord underneath is dimmed rather than dropped, so it stays readable
+// behind the note. Nothing is redrawn: only the elements lit last time and the
+// ones lit now are touched.
+function paintLiveNote(board, reading) {
+  for (const el of boardIndex.lit) {
+    el.classList.remove("live-note");
+    el.classList.remove("live-oct");
+  }
+  boardIndex.lit = [];
+
+  if (!state.tunerLive || !reading) {
+    board.classList.remove("board-live");
+    return;
+  }
+  const pc = ((reading.midi % 12) + 12) % 12;
+  const exact = new Set(boardIndex.byMidi.get(reading.midi) || []);
+  const sameNote = boardIndex.byPc.get(pc) || [];
+  // A pitch the board does not reach — above the top fret, or off the end of a
+  // padded tuning — leaves the overlay alone rather than fading it to nothing.
+  if (exact.size === 0 && sameNote.length === 0) {
+    board.classList.remove("board-live");
+    return;
+  }
+
+  exact.forEach(el => {
+    el.classList.add("live-note");
+    boardIndex.lit.push(el);
+  });
+  sameNote.forEach(el => {
+    if (exact.has(el)) return;
+    el.classList.add("live-oct");
+    boardIndex.lit.push(el);
+  });
+  board.classList.add("board-live");
 }
 
 function tunerInit() {
@@ -2056,6 +2149,15 @@ function tunerInit() {
     renderTunerStrings();
     updateTunerUI();
     saveSettings();
+  });
+
+  // The overlay only has anything to say while the tuner is listening, so its
+  // switch lives here rather than with the board's own display options.
+  const live = document.getElementById("tunerLive");
+  live.checked = state.tunerLive;
+  live.addEventListener("change", () => {
+    state.tunerLive = live.checked;
+    render();
   });
 
   renderTunerStrings();
